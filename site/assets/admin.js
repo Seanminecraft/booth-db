@@ -201,11 +201,18 @@ window.viewAdmin = function (C, parts) {
       var seen = {}; items = items.filter(function (x) { var k = [x.a, x.b].sort().join('|'); if (seen[k] || done[k]) return false; seen[k] = 1; return !!C.S.byId[x.a] && !!C.S.byId[x.b]; });
       add(main, h('div', { class: 'card' }, h('h3', null, '微弱關聯（未合併） ', h('small', { text: items.length + ' 組待判定・攤主回報 ' + d.reports.length + ' 筆・已判定 ' + Object.keys(done).length })),
         h('p', { class: 'muted', text: '合併：B 的所有資料列與出展紀錄改成 A 的攤主ID，舊ID 自動導向（整批記錄在「修改申請」與「ID 合併對照」，可從稽核紀錄整批復原；需 10 分鐘內登入）。確認無關：關聯圖不再顯示。判定立即生效於網站關聯圖。' })));
-      var list = h('div'), pg = h('div', { class: 'pager' }); add(main, list); add(main, pg);
+      var spl = d.reports.filter(function (x) { return x.groups; }), list = h('div'), pg = h('div', { class: 'pager' });
+      if (spl.length) add(main, h('div', { class: 'card', 'data-split-card': 1 }, h('h3', null, '✂️ 拆分申請 ', h('small', { text: spl.length + ' 筆待處理' })),
+        h('p', { class: 'muted', text: '有人回報「這位其實是不同人」。按「檢視並處理」：可以調整分組、看預覽，再核准或結案。核准後各組資料搬到各自的攤主ID，並自動記為「無關」（之後不會再被自動關聯或誤合併）；整批可在「稽核紀錄」復原。需 10 分鐘內登入。' }),
+        spl.map(function (x) { var o = C.S.byId[x.a] || [x.a, x.a, [], '', [], '', [], 0, []];
+          return h('div', { class: 'qi mid', 'data-rid': x.id }, h('div', null, h('a', { class: 'nm', href: '#/o/' + x.a, text: o[1] }), h('span', { class: 'muted', text: '　' + x.a + '・' + x.at })),
+            h('div', { class: 'sp-sum' }, x.groups.map(function (g, i) { return h('div', null, h('b', { text: '第 ' + (i + 1) + ' 組：' }), g.join('、')); })), x.note ? h('div', { class: 'meta', text: '說明：' + x.note }) : null,
+            h('div', { class: 'qb' }, h('button', { class: 'btn', 'data-open': 1, onclick: function () { C.splitReview(x.a, x, function () { C.S.rel = null; C.route(); }); }, text: '✂️ 檢視並處理' }))); })));
+      add(main, list); add(main, pg);
       function card(id) { var o = C.S.byId[id] || [id, id, [], '', [], '', [], 0, []]; return h('div', { class: 'oc', style: 'cursor:default' }, C.thumb(o[5]), h('div', { class: 'bd' }, h('a', { class: 'nm', href: '#/o/' + id, text: o[1] }), h('div', { class: 'meta', text: id + '・' + (o[3] || '—') + '・' + (o[4] || []).length + ' 場' }), h('div', { class: 'aka', text: (o[2] || []).filter(function (v) { return v !== o[1]; }).slice(0, 4).join('、') }), h('div', { class: 'tags' }, (o[8] || []).slice(0, 4).map(function (s) { return h('span', { class: 'tag', text: s }); })))); }
       function rd(x, dec) {
-        var go = function (note) { call({ action: 'admin.relationDecide', a: x.a, b: x.b, decision: dec, note: note || '' }).then(function (res) { C.toast(dec === 'merge' ? '已合併（移動 ' + res.moved + ' 列）' : '已記錄'); C.S.rel = null; C.route(); }).catch(function (e) { C.toast(e.message); }); };
-        if (dec === 'merge') ask('合併：' + x.b + ' → ' + x.a, '判定依據（會記錄）', true).then(function (n) { if (n) go(n); }); else go('');
+        var go = function (note, force) { call({ action: 'admin.relationDecide', a: x.a, b: x.b, decision: dec, note: note || '', force: !!force }).then(function (res) { C.toast(dec === 'merge' ? '已合併（移動 ' + res.moved + ' 列）' : '已記錄'); C.S.rel = null; C.route(); }).catch(function (e) { if (/^UNRELATED:/.test(e.message) && !force) { if (confirm(e.message.replace(/^UNRELATED:/, '') + '\n\n確定要合併嗎？')) go(note, true); return; } C.toast(e.message); }); };
+        if (dec === 'merge') ask('合併：' + x.b + ' → ' + x.a, '判定依據（會記錄）', true).then(function (n) { if (n) go(n, false); }); else go('');
       }
       function render() {
         clear(list); clear(pg);

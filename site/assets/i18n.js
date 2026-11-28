@@ -34,7 +34,7 @@ window.I18N = {
     thumb_title: '縮圖（Google 雲端連結）', thumb_check: '檢查是否公開', thumb_public: '✅ 已公開，可以顯示',
     thumb_not_public: '⚠ 還沒公開：請在雲端硬碟把共用設為「知道連結的任何人」', thumb_bad: '看不懂這個連結',
     withdraw: '刪除我的登入紀錄', withdraw_confirm: '確定要清除你在本站的所有申請者代號嗎？已套用的資料修改不會被撤回。', withdraw_done: '已清除 {n} 格',
-    report_title: '回報關聯錯誤', report_merge: '應該是同一位', report_split: '不是同一位', report_other: '另一位攤主ID',
+    report_title: '回報關聯錯誤', report_merge: '應該是同一位', report_split: '這位其實是不同人（拆開）', report_other: '另一位攤主ID', report_how: '你想回報什麼？', split_intro: '這一頁的攤名被歸在同一位攤主，但其實是不同人嗎？請把每個攤名放到它真正的主人那一組：同一個人放同一組，不同人放不同組。站長確認後會拆開。', split_group: '第 {n} 組', split_add: '＋ 新增一組', split_need: '至少要分成 2 組，每組至少有 1 個攤名。', split_few: '目前只看到 1 個攤名，沒辦法分組。（如果舊攤名被攤主隱藏，請由攤主本人或站長處理。）', split_note_ph: '怎麼確定的？例如：兩邊的 SNS 帳號不同（選填）', split_sent: '已送出。站長確認後就會拆開。', split_need_backend: '網站後端還沒更新，暫時不能用拆分回報。', split_pen: '筆名',
     err: '錯誤', ok: '完成', back: '← 返回', privacy_link: '隱私權政策', footer: '資料來源：攤位資料庫・各場次攤位整理・tw-doujin.info｜關聯為自動推估，攤主可登入更正，經審核後生效',
     dev_login: '（開發用）假登入', copy: '複製', copied: '已複製', admin_note: '連結只會以純文字＋安全屬性顯示；縮網址、IP 網址、javascript: 等一律拒絕。'
   },
@@ -72,7 +72,7 @@ window.I18N = {
     thumb_title: 'Thumbnail (Google Drive link)', thumb_check: 'Check if public', thumb_public: '✅ Public — it can be shown',
     thumb_not_public: '⚠ Not public yet: set Drive sharing to "Anyone with the link"', thumb_bad: 'Unrecognised link',
     withdraw: 'Delete my sign-in records', withdraw_confirm: 'Clear your applicant code from every request on this site? Changes already applied are not undone.', withdraw_done: 'Cleared {n} cell(s)',
-    report_title: 'Report wrong grouping', report_merge: 'Should be the same owner', report_split: 'Not the same owner', report_other: 'Other owner ID',
+    report_title: 'Report wrong grouping', report_merge: 'Should be the same owner', report_split: 'These are different people (split)', report_other: 'Other owner ID', report_how: 'What do you want to report?', split_intro: 'Are the booth names on this page actually different people? Put each name in the group of its real owner: the same person together, different people in different groups. An admin will review and split them.', split_group: 'Group {n}', split_add: '+ Add a group', split_need: 'Make at least 2 groups, each with at least 1 name.', split_few: 'Only 1 booth name is visible, so there is nothing to split. (If old names are hidden, the owner or an admin needs to do this.)', split_note_ph: 'How do you know? e.g. their SNS accounts are different (optional)', split_sent: 'Sent. An admin will split them after checking.', split_need_backend: 'The site backend has not been updated yet, so split reports are not available right now.', split_pen: 'Pen name',
     err: 'Error', ok: 'Done', back: '← Back', privacy_link: 'Privacy policy', footer: 'Sources: booth database, event booth sheets, tw-doujin.info | Groupings are automatic estimates; owners can sign in to correct them after review',
     dev_login: '(dev) fake sign-in', copy: 'Copy', copied: 'Copied', admin_note: 'Links are shown as plain text with safe attributes; shorteners, IP URLs and javascript: are rejected.'
   },
@@ -110,7 +110,7 @@ window.I18N = {
     thumb_title: 'サムネイル（Google ドライブのリンク）', thumb_check: '公開状態を確認', thumb_public: '✅ 公開されています',
     thumb_not_public: '⚠ まだ非公開です：共有設定を「リンクを知っている全員」にしてください', thumb_bad: 'このリンクは認識できません',
     withdraw: 'ログイン記録を削除', withdraw_confirm: 'このサイトの全申請からあなたの申請者コードを消去しますか？反映済みの変更は元に戻りません。', withdraw_done: '{n} セルを消去しました',
-    report_title: '関連の誤りを報告', report_merge: '同一出展者のはず', report_split: '別の出展者', report_other: 'もう一方の出展者ID',
+    report_title: '関連の誤りを報告', report_merge: '同一出展者のはず', report_split: '別々の出展者です（分ける）', report_other: 'もう一方の出展者ID', report_how: '何を報告しますか？', split_intro: 'このページの屋号は、実は別々の出展者ですか？それぞれの屋号を本当の出展者のグループに入れてください（同じ人は同じグループ、別の人は別のグループ）。管理者が確認して分けます。', split_group: 'グループ{n}', split_add: '＋ グループを追加', split_need: '2グループ以上に分け、各グループに屋号を1つ以上入れてください。', split_few: '屋号が1つしか見えないため、分けられません。（過去の屋号が非表示の場合は、出展者本人か管理者が操作します。）', split_note_ph: '根拠（例：SNSアカウントが別）任意', split_sent: '送信しました。管理者が確認後に分けます。', split_need_backend: 'サイトのバックエンドが未更新のため、分割の報告は今は使えません。', split_pen: 'ペンネーム',
     err: 'エラー', ok: '完了', back: '← 戻る', privacy_link: 'プライバシーポリシー', footer: '出典：ブースデータベース・各イベントのスペース整理表・tw-doujin.info｜関連は自動推定です。出展者はログインして修正を申請できます（審査後に反映）',
     dev_login: '（開発用）仮ログイン', copy: 'コピー', copied: 'コピーしました', admin_note: 'リンクは安全な属性付きのテキストとして表示します。短縮 URL・IP アドレス URL・javascript: は受け付けません。'
   }

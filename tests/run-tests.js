@@ -656,7 +656,7 @@ ok('任何工作表都沒有 email／姓名／sub', !all.includes('someone@examp
   ok('[p7] 站長寫入也擋非選項值、整理表不變', bad7.ok === false && evS.data[ti - 1][cA] === '一般, R18', bad7.error);
   // -- 後台數字：admin.counts --
   const C1 = A({ action: 'admin.counts', session: AD.session }), SU = A({ action: 'admin.summary', session: AD.session });
-  ok('[p7] admin.counts：回傳各分頁數量、與 summary 一致', C1.ok && JSON.stringify(C1.data.counts) === JSON.stringify(SU.data.counts) && C1.data.total === C1.data.counts.queue + C1.data.counts.relations && C1.data.version === '2026-11-28-p7', JSON.stringify(C1.data || C1.error));
+  ok('[p7] admin.counts：回傳各分頁數量、與 summary 一致', C1.ok && JSON.stringify(C1.data.counts) === JSON.stringify(SU.data.counts) && C1.data.total === C1.data.counts.queue + C1.data.counts.relations && C1.data.version === '2026-11-28-p8', JSON.stringify(C1.data || C1.error));
   const NO7 = login('plain-user-p7');
   ok('[p7] admin.counts：非站長被拒、偽造 session 被拒', /沒有站長權限/.test(A({ action: 'admin.counts', session: NO7.session }).error) && A({ action: 'admin.counts', session: AD.session.slice(0, -2) + 'xx' }).ok === false);
   let allOk = true; for (let i = 0; i < 350; i++) if (!A({ action: 'admin.counts', session: AD.session }).ok) { allOk = false; break; }
@@ -702,6 +702,89 @@ ok('任何工作表都沒有 email／姓名／sub', !all.includes('someone@examp
   A({ action: 'admin.setNameVis', session: AD.session, ownerId: id7, hidden: true });
   ok('[p7] 站長代為隱藏後，攤主本人可再公開（以最後一筆為準）', A({ action: 'nameVis', session: U7.session, ownerId: id7, hidden: false }).ok && get({ action: 'index' }).data.owners.find(o => o[0] === id7)[9] === 0);
   ok('[p7] 壞的攤主ID被拒', A({ action: 'nameVis', session: U7.session, ownerId: '../x', hidden: true }).ok === false && A({ action: 'admin.setNameVis', session: AD.session, ownerId: 'x', hidden: true }).ok === false);
+}
+// ===== 18. p8：拆分攤主（回報關聯錯誤 → 站長預覽核准／直接拆分／復原／不再合併） =====
+{
+  const A = b => post(b), login = sub => post({ action: 'login', idToken: 'fake:' + sub });
+  const AD = login('admin-one'), NO = login('p8-visitor');
+  const mm0 = G.mergeMap_(), used = new Set(); sheet(DB_ID, '關聯判定').data.forEach(r => { used.add(r[2]); used.add(r[3]); });
+  const dbN = id => { const d = G.readDb_(); return d.rows.filter(r => r[d.idc] === id).length; };
+  const logN = id => { const l = G.readLog_(); return l.rows.filter(r => r[l.C.id] === id).length; };
+  const cand = get({ action: 'index' }).data.owners.filter(o => !mm0[o[0]] && !used.has(o[0]) && o[2].length === 1 && o[4].length >= 1 && dbN(o[0]) >= 1 && !G.ownerSuspended_(o[0]));
+  const seenNames = new Set(), picks = []; cand.forEach(o => { const k = G.normName_(o[2][0]); if (picks.length < 3 && k.length >= 2 && !seenNames.has(k)) { seenNames.add(k); picks.push(o); } });
+  const [X, Y, Z] = picks.map(o => o[0]), nameOf = id => picks.find(o => o[0] === id)[2][0];
+  const before = { X: [dbN(X), logN(X)], Y: [dbN(Y), logN(Y)], Z: [dbN(Z), logN(Z)] };
+  const mg = (a, b) => A({ action: 'admin.relationDecide', session: AD.session, a, b, decision: 'merge', note: 'p8 測試：先合併成一位' });
+  ok('[p8] 準備：把 Y、Z 合併進 X（模擬被誤合併的情形）', mg(X, Y).ok && mg(X, Z).ok && get({ action: 'owner', id: X }).data.history.length === before.X[1] + before.Y[1] + before.Z[1]);
+  const ownNames = id => { const d = get({ action: 'owner', id }).data; return [...new Set(d.history.map(h => h.name).concat(d.dbRows.map(r => r.fields['攤位名稱'])))].filter(Boolean); };
+  ok('[p8] 合併後 X 同時有三個攤名', [X, Y, Z].every(id => ownNames(X).some(n => G.normName_(n) === G.normName_(nameOf(id)))));
+  // -- 攤主回報（任何登入者）--
+  const grp = [[nameOf(X)], [nameOf(Y), nameOf(Z)]];
+  const r1 = A({ action: 'report', session: NO.session, a: X, kind: 'splitOwner', groups: grp, note: '這兩個是不同的攤主' });
+  ok('[p8] 一般登入者可送出拆分回報', r1.ok, r1.error);
+  ok('[p8] 重複送出同一攤主的拆分回報被擋', A({ action: 'report', session: NO.session, a: X, kind: 'splitOwner', groups: grp }).ok === false);
+  ok('[p8] 只有一組／不存在的攤名／同名放兩組 都被拒', ['[[x]]', 'bad', 'dup'].every(t => { const g = t === '[[x]]' ? [[nameOf(X), nameOf(Y)]] : t === 'bad' ? [[nameOf(X)], ['不存在的攤名ZZZ']] : [[nameOf(X)], [nameOf(X)]]; return A({ action: 'report', session: login('p8-v-' + t).session, a: X, kind: 'splitOwner', groups: g }).ok === false; }));
+  ok('[p8] 舊式「應該合併」回報仍可用', A({ action: 'report', session: login('p8-old').session, a: X, b: Z, kind: 'merge', note: 'x' }).ok);
+  const rel0 = A({ action: 'admin.relations', session: AD.session }).data, rp = rel0.reports.find(r => r.kind === '應拆分');
+  ok('[p8] 站長關聯頁看得到拆分申請與分組', rp && rp.groups.length === 2 && rp.groups[1].length === 2 && rp.a === X, JSON.stringify(rp));
+  ok('[p8] 拆分申請計入「關聯判定」待處理數字', A({ action: 'admin.counts', session: AD.session }).data.counts.relations >= 2);
+  // -- 預覽 --
+  const pv = A({ action: 'admin.splitPreview', session: AD.session, ownerId: X, groups: grp });
+  ok('[p8] 預覽：每組的攤名、資料列數、場次數都算得出來', pv.ok && pv.data.groups.length === 2 && pv.data.groups[0].logN === before.X[1] && pv.data.groups[1].logN === before.Y[1] + before.Z[1] && pv.data.groups[1].dbN === before.Y[0] + before.Z[0] && pv.data.groups[1].events.length >= 1, JSON.stringify(pv.error || pv.data.groups.map(g => [g.logN, g.dbN])));
+  ok('[p8] 預覽不寫入任何資料', dbN(X) === before.X[0] + before.Y[0] + before.Z[0]);
+  ok('[p8] 非站長不能預覽／核准', A({ action: 'admin.splitPreview', session: NO.session, ownerId: X, groups: grp }).ok === false && A({ action: 'admin.splitApply', session: NO.session, ownerId: X, groups: grp }).ok === false);
+  // -- 核准 --
+  const stale = post({ action: 'login', idToken: 'fake:admin-one' }); // 新登入＝fresh；用舊 session 測 REAUTH
+  const ap = A({ action: 'admin.splitApply', session: AD.session, reportId: rp.id, ownerId: X, groups: grp, keep: 0, note: '三位是各自獨立的攤主' });
+  ok('[p8] 站長核准拆分：建立 1 個新攤主ID、搬移資料列', ap.ok && ap.data.created.length === 1 && /^C\d{5,}$/.test(ap.data.created[0].id) && ap.data.moved === before.Y[0] + before.Y[1] + before.Z[0] + before.Z[1], JSON.stringify(ap.error || ap.data));
+  const N1 = ap.ok ? ap.data.created[0].id : '';
+  ok('[p8] 搬移後：X 只剩自己的列，新攤主有 Y＋Z 的列', dbN(X) === before.X[0] && logN(X) === before.X[1] && dbN(N1) === before.Y[0] + before.Z[0] && logN(N1) === before.Y[1] + before.Z[1]);
+  ok('[p8] 公開 API：X 只顯示自己的攤名；新攤主顯示 Y、Z 的攤名', ownNames(X).every(n => G.normName_(n) === G.normName_(nameOf(X))) && [Y, Z].every(id => ownNames(N1).some(n => G.normName_(n) === G.normName_(nameOf(id)))));
+  ok('[p8] 首頁索引立即出現新攤主、不是導向', get({ action: 'index' }).data.owners.some(o => o[0] === N1) && !get({ action: 'owner', id: N1 }).data.redirect);
+  const relS = sheet(DB_ID, '關聯判定').data, pairRow = relS.find(r => r[2] === X && r[3] === N1 && r[4] === '無關');
+  ok('[p8] 自動記錄「無關」判定（之後不再被關聯／誤合併），帶批次ID', pairRow && pairRow[8] === '有效' && pairRow[9] === ap.data.batch);
+  const ov = get({ action: 'relations' }).data;
+  ok('[p8] 即時關聯覆蓋層含這組無關', ov.unrelated.some(p => p[0] === X && p[1] === N1));
+  const ed = sheet(DB_ID, '修改申請').data;
+  ok('[p8] 每一格變更都記在修改申請（攤主拆分、同一批次、已套用）', ed.filter(r => r[2] === '攤主拆分' && r[18] === ap.data.batch).length === ap.data.moved && ed.filter(r => r[2] === '攤主拆分' && r[18] === ap.data.batch).every(r => r[12] === '已套用' && r[7] === X && r[8] === N1));
+  ok('[p8] 申請已結案（不再待審核）、稽核紀錄有「拆分攤主」', ed.find(r => r[0] === rp.id)[12] === '已套用' && sheet(DB_ID, '站長操作紀錄').data.some(r => r[3] === '拆分攤主' && r[9] === ap.data.batch));
+  ok('[p8] 重複核准同一申請被擋', A({ action: 'admin.splitApply', session: AD.session, reportId: rp.id, ownerId: X, groups: grp }).ok === false);
+  // -- 不再合併的保護 --
+  const rm = A({ action: 'admin.relationDecide', session: AD.session, a: X, b: N1, decision: 'merge', note: 'x' });
+  ok('[p8] 再把已判定無關的兩位合併會被攔下並提示', rm.ok === false && /^UNRELATED:/.test(rm.error) && dbN(X) === before.X[0]);
+  // -- 整批復原 --
+  const rv = A({ action: 'admin.revert', session: AD.session, batch: ap.data.batch });
+  ok('[p8] 整批復原：資料列回到 X、無關判定改為已復原', rv.ok && rv.data.ok === ap.data.moved && dbN(X) === before.X[0] + before.Y[0] + before.Z[0] && logN(X) === before.X[1] + before.Y[1] + before.Z[1] && dbN(N1) === 0 && sheet(DB_ID, '關聯判定').data.find(r => r[9] === ap.data.batch)[8] === '已復原', JSON.stringify(rv.error || rv.data));
+  ok('[p8] 復原後可再次合併（保護只對「有效」的無關判定）', !/^UNRELATED/.test(A({ action: 'admin.relationDecide', session: AD.session, a: X, b: N1, decision: 'skip' }).error || ''));
+  // -- 拒絕 --
+  const r2 = A({ action: 'report', session: login('p8-v2').session, a: X, kind: 'splitOwner', groups: [[nameOf(Y)], [nameOf(Z)]] });
+  const rp2 = r2.ok && A({ action: 'admin.relations', session: AD.session }).data.reports.find(r => r.kind === '應拆分');
+  ok('[p8] 站長可拒絕拆分申請（資料不動、申請結案）', rp2 && A({ action: 'admin.splitReject', session: AD.session, reportId: rp2.id, note: '資料沒問題' }).ok && sheet(DB_ID, '修改申請').data.find(r => r[0] === rp2.id)[12] === '拒絕');
+  const staleAd = G.makeSession_(G.readSession_(AD.session), Date.now() - 20 * 60e3);
+  const sr = A({ action: 'admin.splitApply', session: staleAd, ownerId: X, groups: [[nameOf(X)], [nameOf(Y)]] });
+  ok('[p8] 拆分需 10 分鐘內重新登入（逾時要求 REAUTH、資料不動）', sr.ok === false && /^REAUTH/.test(sr.error) && dbN(X) === before.X[0] + before.Y[0] + before.Z[0]);
+  // 待處理的主資料修改、認領者：拆分時跟著處理／在預覽提醒
+  const es8 = sheet(DB_ID, '修改申請'); es8.appendRow(['ED-p8test', '2026-11-28 10:00:00', '主資料修改', X, '新攤位資料庫', nameOf(Z), '筆名', '', 'p8新筆名', 'u_test', 0, '', '待審核', '', '', '', '', '', '']);
+  const cl8 = login('p8-claimer'), cu8 = G.readSession_(cl8.session); A({ action: 'claim', session: cl8.session, ownerId: X, method: 'discord' }); claims().forEach((r, i) => { if (r[4] === cu8) approveClaimRow(i); });
+  const pv2 = A({ action: 'admin.splitPreview', session: AD.session, ownerId: X, groups: [[nameOf(X), nameOf(Y)], [nameOf(Z)]], keep: 0 });
+  ok('[p8] 預覽提醒：已有認領者、有待處理的修改申請', pv2.ok && pv2.data.claims.length === 1 && pv2.data.warnings.some(w => /認領者/.test(w)) && pv2.data.warnings.some(w => /待處理的主資料修改/.test(w)), JSON.stringify(pv2.error || pv2.data.warnings));
+  // -- 站長直接拆分：三組、指定保留組、沿用隱藏舊攤名、沒列到的攤名併入保留組 --
+  A({ action: 'admin.setNameVis', session: AD.session, ownerId: X, hidden: true });
+  const AD2 = login('admin-one');
+  const dr = A({ action: 'admin.splitApply', session: AD2.session, ownerId: X, groups: [[nameOf(Y)], [nameOf(Z)]], keep: 0, note: '站長直接拆分' });
+  ok('[p8] 直接拆分：Y、Z 各成新攤主，X 保留（未列到的攤名自動留在保留組）', dr.ok && dr.data.created.length === 1 && dbN(X) === before.X[0] + before.Y[0] && dbN(dr.data.created[0].id) === before.Z[0], JSON.stringify(dr.error || dr.data));
+  ok('[p8] 待處理的主資料修改改指向新攤主ID；認領留在原攤主', dr.ok && dr.data.redirected === 1 && sheet(DB_ID, '修改申請').data.find(r => r[0] === 'ED-p8test')[3] === dr.data.created[0].id && claims().some(r => r[2] === X && r[9] === '核准'), JSON.stringify(dr.data));
+  const dr2 = A({ action: 'admin.splitApply', session: AD2.session, ownerId: X, groups: [[nameOf(X)], [nameOf(Y)]], keep: 1, note: '再拆一次（指定保留 Y 那組）' });
+  const N3 = dr2.ok ? dr2.data.created[0].id : '';
+  ok('[p8] 指定保留組：保留的是原攤主ID，被拆出去的 X 攤名取得新ID', dr2.ok && N3 && dbN(N3) === before.X[0] && dbN(X) === before.Y[0] && logN(N3) === before.X[1], JSON.stringify(dr2.error || dr2.data));
+  ok('[p8] 原本設定「隱藏舊攤名」的攤主拆分後，新攤主沿用隱藏', sheet(DB_ID, '攤名顯示設定').data.some(r => r[0] === N3 && r[1] === '隱藏'));
+  // -- 真實案例：C00001（骨頭蹦）被誤併了 吉喵熊熊／楓葉檸檬糖／蘿莉楓糖漿／怎麼幼是妮 --
+  const AD3 = login('admin-one'), c1log = logN('C00001'), c1db = dbN('C00001');
+  const rc = A({ action: 'admin.splitApply', session: AD3.session, ownerId: 'C00001', keep: 0, note: '三位是各自獨立的攤主', groups: [['骨頭蹦', '怎麼幼是妮'], ['吉喵熊熊'], ['楓葉檸檬糖', '蘿莉楓糖漿']] });
+  ok('[p8] 真實案例 C00001：拆成 骨頭蹦（保留）／吉喵熊熊／楓葉檸檬糖＋蘿莉楓糖漿', rc.ok && rc.data.created.length === 2 && c1db === 4 && dbN('C00001') === 1 && dbN(rc.data.created[0].id) === 1 && dbN(rc.data.created[1].id) === 2 && logN('C00001') + logN(rc.data.created[0].id) + logN(rc.data.created[1].id) === c1log, JSON.stringify(rc.error || rc.data.created));
+  const ov1 = get({ action: 'relations' }).data.unrelated.filter(p => p[0] === 'C00001' || p[1] === 'C00001' || rc.data.created.some(c => c.id === p[0]));
+  ok('[p8] 真實案例：三位兩兩記為無關（3 組）', ov1.length >= 3, JSON.stringify(ov1));
+  ok('[p8] 自我檢查全部通過（含拆分）', G.selfTest_().every(l => l.startsWith('✅')));
 }
 ok('自我檢查全部通過', G.selfTest_().every(l => l.startsWith('✅')), G.selfTest_().filter(l => !l.startsWith('✅')).join(' '));
 console.log(results.join('\n')); console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

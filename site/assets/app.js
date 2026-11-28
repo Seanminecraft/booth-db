@@ -63,7 +63,7 @@
     // text/plain 避免 CORS 預檢（Apps Script 不支援 OPTIONS）
     return fetch(API, { method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) })
       .then(function (r) { return r.json(); }).then(function (j) { if (!j.ok) { if (/session/i.test(j.error || '')) logout(true); throw new Error(j.error || 'error'); }
-        if (!/^(me|preview|login|checkThumb|admin\.(summary|home|counts|hiddenNames|queue|audit|events|relations|suspensions|pairStart)|ownerFull)$/.test(body.action)) OWNER_P = {}; // 寫入後清掉攤主頁快取
+        if (!/^(me|preview|login|checkThumb|admin\.(summary|home|counts|hiddenNames|splitPreview|queue|audit|events|relations|suspensions|pairStart)|ownerFull)$/.test(body.action)) OWNER_P = {}; // 寫入後清掉攤主頁快取
         return j; });
   }
 
@@ -234,8 +234,9 @@
           h('div', null, h('div', { class: 'big', text: o[1] || id }), h('div', { class: 'meta' }, id, o[3] ? ' ・ ' + o[3] : '', ' ・ ', t('events_n', { n: (o[4] || []).length })),
             hidden && !o[5] ? h('div', { class: 'muted', text: '🖼 ' + t('thumb_hidden') }) : null),
           h('div', { class: 'acts' }, mine ? h('button', { class: 'btn', onclick: function () { editFlow(id); }, text: t('edit_mine') }) : pend ? h('button', { class: 'btn ghost', onclick: function () { claimFlow(id, o[1]); }, text: t('claim_pending') }) : h('button', { class: 'btn', onclick: function () { claimFlow(id, o[1]); }, text: t('is_me') }),
-            h('button', { class: 'btn ghost', onclick: function () { reportFlow(id); }, text: t('report_wrong') }),
-            me.admin ? h('button', { class: 'btn admx', onclick: function () { adminEditFlow(id); }, text: '🛠 站長直接編輯' }) : null)));
+            h('button', { class: 'btn ghost', onclick: function () { reportFlow(id, d); }, text: t('report_wrong') }),
+            me.admin ? h('button', { class: 'btn admx', onclick: function () { adminEditFlow(id); }, text: '🛠 站長直接編輯' }) : null,
+            me.admin ? h('button', { class: 'btn admx', 'data-split': 1, onclick: function () { splitReview(id, null); }, text: '✂️ 站長直接拆分' }) : null)));
       add(app, head);
       var left = h('div'), right = h('div');
       add(left, h('section', { class: 'card' }, h('h3', { text: t('detail_names') }), h('div', { class: 'tags' }, uniqNames(o[2]).map(function (v) { return h('span', { class: 'tag', text: v }); })),
@@ -429,11 +430,96 @@
     }
     return body;
   }
-  function reportFlow(id) {
+  /* ---------- 拆分攤主（p8）：攤名分組 ---------- */
+  var BK_RE = /[\s\u3000·・.\-_~～！!？?「」『』【】()（）\[\]]/g;
+  function bk(x) { return String(x || '').normalize('NFKC').toLowerCase().replace(BK_RE, ''); } // 與後端 normName_ 相同的比對規則
+  /** 這位攤主用過的每個攤名：出展場次、筆名、SNS（來自攤主頁已載入的資料）。 */
+  function ownerNameItems(d) {
+    var m = {}, order = [];
+    function ent(n) { var k = bk(n); if (!k) return null; if (!m[k]) { m[k] = { name: String(n).trim(), n: 0, pens: [], sns: [] }; order.push(k); } return m[k]; }
+    ((d && d.dbRows) || []).forEach(function (r) { var e = ent(r.fields['攤位名稱']); if (!e) return; var pen = r.fields['筆名']; if (pen && e.pens.indexOf(pen) < 0) e.pens.push(pen);
+      Object.keys(r.fields).forEach(function (k) { urls(r.fields[k]).forEach(function (u) { var sf = safeUrl(u); if (!sf) return; var lb = platOf(sf) + ' ' + handleOf(sf); if (e.sns.indexOf(lb) < 0) e.sns.push(lb); }); }); });
+    ((d && d.history) || []).forEach(function (x) { var e = ent(x.name); if (e) e.n++; });
+    return order.map(function (k) { return m[k]; });
+  }
+  /** 攤名分組器：每個攤名一列，用「第 N 組」按鈕分到組別。items＝[{name,n,pens,sns}]；init＝每個攤名原本的組別（可省略）。labels 讓站長頁用中文。 */
+  function splitPicker(items, L, onChange, init) {
+    var max = Math.min(6, Math.max(2, items.length)), asg = items.map(function (it, i) { return init && init[i] > 0 ? init[i] : 0; }), gc = Math.max(2, Math.max.apply(null, asg.concat([0])) + 1);
+    var box = h('div', { class: 'sp' });
+    function groups() { var out = []; for (var g = 0; g < gc; g++) { var ns = []; items.forEach(function (it, i) { if (asg[i] === g) ns.push(it.name); }); if (ns.length) out.push(ns); } return out; }
+    function draw() {
+      clear(box);
+      items.forEach(function (it, i) {
+        var meta = []; if (it.n) meta.push(L.events(it.n)); if (it.pens && it.pens.length) meta.push(L.pen + '：' + it.pens.slice(0, 3).join('、'));
+        var btns = []; for (var g = 0; g < gc; g++) (function (g) { btns.push(h('button', { type: 'button', class: 'pill sm' + (asg[i] === g ? ' on' : ''), 'data-g': g, onclick: function () { asg[i] = g; draw(); if (onChange) onChange(); }, text: L.group(g + 1) })); })(g);
+        add(box, h('div', { class: 'sp-it', 'data-name': it.name }, h('div', { class: 'sp-nm', text: it.name }), meta.length ? h('div', { class: 'meta', text: meta.join('・') }) : null,
+          it.sns && it.sns.length ? h('div', { class: 'tags' }, it.sns.slice(0, 4).map(function (x) { return h('span', { class: 'tag', text: x }); })) : null, h('div', { class: 'sp-b' }, btns)));
+      });
+      if (gc < max) add(box, h('button', { type: 'button', class: 'pill sm', 'data-add': 1, onclick: function () { gc++; draw(); }, text: L.add }));
+      var sm = []; for (var g2 = 0; g2 < gc; g2++) { var ns = []; items.forEach(function (it, i) { if (asg[i] === g2) ns.push(it.name); }); if (ns.length) sm.push(h('div', null, h('b', { text: L.group(g2 + 1) + '：' }), ns.join('、'))); }
+      if (sm.length) add(box, h('div', { class: 'sp-sum' }, sm));
+    }
+    draw();
+    return { node: box, value: groups, valid: function () { return groups().length >= 2; } };
+  }
+  function reportFlow(id, d) {
     if (needLogin()) return;
-    var other = h('input', { class: 'in', placeholder: 'C01234' }), kind = h('select', { class: 'in' }, h('option', { value: 'merge', text: t('report_merge') }), h('option', { value: 'split', text: t('report_split') })), note = h('textarea', { class: 'in', maxlength: 300 });
-    modal(t('report_title') + '（' + id + '）', [h('label', { class: 'fl', text: t('report_other') }), other, h('label', { class: 'fl' }, ''), kind, h('label', { class: 'fl', text: t('claim_note') }), note,
-      h('p', { class: 'acts' }, h('button', { class: 'btn ghost', onclick: closeModal, text: t('cancel') }), h('button', { class: 'btn', onclick: function () { apiPost({ action: 'report', a: id, b: other.value.trim(), kind: kind.value, note: note.value }).then(function () { closeModal(); toast(t('ok')); }).catch(function (e) { toast(e.message); }); }, text: t('submit') }))]);
+    var items = ownerNameItems(d), canSplit = items.length >= 2, oldBackend = !!(S.meta && S.meta.version && !backendAtLeast('2026-11-28-p8'));
+    var other = h('input', { class: 'in', placeholder: 'C01234' }), note = h('textarea', { class: 'in', maxlength: 300 }), mode = canSplit && !oldBackend ? 'split' : 'merge', msg = h('div');
+    var L = { group: function (n) { return t('split_group', { n: n }); }, add: t('split_add'), events: function (n) { return t('events_n', { n: n }); }, pen: t('split_pen') };
+    var pick = canSplit ? splitPicker(items, L, function () { msg.className = ''; clear(msg); }) : null;
+    var mergeBox = h('div', null, h('label', { class: 'fl', text: t('report_other') }), other);
+    var splitBox = h('div', null, oldBackend ? h('div', { class: 'note warn', text: t('split_need_backend') }) : canSplit ? [h('p', { class: 'muted', text: t('split_intro') }), pick.node] : h('div', { class: 'note warn', text: t('split_few') }));
+    var bM = h('button', { type: 'button', class: 'pill', 'data-mode': 'merge', text: t('report_merge') }), bS = h('button', { type: 'button', class: 'pill', 'data-mode': 'split', text: t('report_split') });
+    function setMode(m) { mode = m; bM.className = 'pill' + (m === 'merge' ? ' on' : ''); bS.className = 'pill' + (m === 'split' ? ' on' : ''); mergeBox.hidden = m !== 'merge'; splitBox.hidden = m !== 'split'; msg.className = ''; clear(msg); }
+    bM.addEventListener('click', function () { setMode('merge'); }); bS.addEventListener('click', function () { setMode('split'); });
+    modal(t('report_title') + '（' + id + '）', [h('label', { class: 'fl', text: t('report_how') }), h('div', { class: 'acts', style: 'margin:0 0 8px;margin-left:0' }, bS, bM), mergeBox, splitBox, h('label', { class: 'fl', text: t('claim_note') }), note, msg,
+      h('p', { class: 'acts' }, h('button', { class: 'btn ghost', onclick: closeModal, text: t('cancel') }), h('button', { class: 'btn', 'data-submit': 1, onclick: function () {
+        var body;
+        if (mode === 'split') { if (oldBackend || !canSplit) return; if (!pick.valid()) { msg.className = 'note bad'; msg.textContent = t('split_need'); return; } body = { action: 'report', a: id, kind: 'splitOwner', groups: pick.value(), note: note.value }; }
+        else body = { action: 'report', a: id, b: other.value.trim(), kind: 'merge', note: note.value };
+        apiPost(body).then(function () { closeModal(); toast(mode === 'split' ? t('split_sent') : t('ok')); }).catch(function (e) { toast(e.message); }); }, text: t('submit') }))]);
+    setMode(mode);
+  }
+  /** 站長：拆分攤主（核准攤主的拆分申請，或直接拆分）。分組可調整；即時向伺服器要預覽（每組搬幾列、場次、SNS、認領／待審核的影響）；核准後立即寫入，可在稽核紀錄整批復原。 */
+  function splitReview(id, rep, done) {
+    var LZ = { group: function (n) { return '第 ' + n + ' 組'; }, add: '＋ 新增一組', events: function (n) { return n + ' 場'; }, pen: '筆名' };
+    adminCall({ action: 'admin.splitPreview', ownerId: id, namesOnly: true }).then(function (j) {
+      var items = j.data.names.map(function (x) { return { name: x.name, n: x.logN, pens: x.pens, sns: x.sns }; }), init = null;
+      if (rep && rep.groups && rep.groups.length) init = items.map(function (it) { for (var g = 0; g < rep.groups.length; g++) if (rep.groups[g].some(function (n) { return bk(n) === bk(it.name); })) return g; return 0; });
+      var keep = null, plan = null, seq = 0, pv = h('div', { class: 'sp-pv' }), msg = h('div'), note = h('textarea', { class: 'in', maxlength: 300, placeholder: rep ? '審核備註（選填）' : '為什麼要拆分？（會記錄）' }), go = h('button', { class: 'btn', 'data-go': 1, text: '✅ ' + (rep ? '核准拆分' : '確定拆分'), disabled: true });
+      var pick = splitPicker(items, LZ, function () { keep = null; refresh(); }, init);
+      function refresh() {
+        var my = ++seq; go.disabled = true; clear(pv);
+        if (!pick.valid()) { add(pv, h('div', { class: 'muted', text: '至少要分成 2 組（每組至少 1 個攤名）。' })); return; }
+        add(pv, h('div', { class: 'muted', text: '計算預覽中…' }));
+        adminCall({ action: 'admin.splitPreview', ownerId: id, groups: pick.value(), keep: keep === null ? '' : keep }).then(function (r) {
+          if (my !== seq) return; plan = r.data; if (keep === null) keep = plan.keep; clear(pv);
+          plan.groups.forEach(function (g, gi) {
+            var rd = h('input', { type: 'radio', name: 'sp-keep', value: gi, checked: gi === plan.keep }); rd.addEventListener('change', function () { keep = gi; refresh(); });
+            add(pv, h('div', { class: 'qi ' + (g.keep ? 'lo' : 'mid'), 'data-pg': gi }, h('label', { style: 'display:flex;gap:8px;align-items:center;font-weight:700' }, rd, '第 ' + (gi + 1) + ' 組　', h('span', { class: 'flag' + (g.keep ? '' : ' warn'), text: g.keep ? '保留原 ID ' + id : '→ 新攤主ID（核准後產生）' })),
+              h('div', { class: 'tags' }, g.names.map(function (n) { return h('span', { class: 'tag ev', text: n }); })),
+              h('div', { class: 'meta', text: '主資料列 ' + g.dbN + '・出展紀錄 ' + g.logN + '・場次：' + (g.events.join('、') || '—') + (g.pens.length ? '・筆名：' + g.pens.join('、') : '') }),
+              g.sns.length ? h('div', { class: 'tags' }, g.sns.map(function (x) { return h('span', { class: 'tag', text: x }); })) : null));
+          });
+          (plan.warnings || []).forEach(function (w) { add(pv, h('div', { class: 'note warn', text: '⚠ ' + w })); });
+          go.disabled = false;
+        }).catch(function (e) { if (my === seq) { clear(pv); add(pv, h('div', { class: 'note bad', text: e.message })); } });
+      }
+      go.addEventListener('click', function () {
+        if (!plan || go.disabled) return; if (!rep && !note.value.trim()) { msg.className = 'note bad'; msg.textContent = '請寫下拆分原因（會記錄）。'; return; }
+        go.disabled = true;
+        adminCall({ action: 'admin.splitApply', ownerId: id, reportId: rep ? rep.id : '', groups: pick.value(), keep: keep, note: note.value.trim() }).then(function (r) {
+          S.index = null; try { sessionStorage.removeItem('bdb_index'); } catch (e) { } S.rel = null; OWNER_P = {}; closeModal();
+          toast('已拆分：新攤主 ' + r.data.created.map(function (c) { return c.id; }).join('、') + '（搬移 ' + r.data.moved + ' 列）'); if (done) done(r.data); else route();
+        }).catch(function (e) { go.disabled = false; msg.className = 'note bad'; msg.textContent = e.message; });
+      });
+      var rej = rep ? h('button', { class: 'btn ghost', 'data-reject': 1, text: '❌ 不拆分（結案）', onclick: function () {
+        adminCall({ action: 'admin.splitReject', reportId: rep.id, note: note.value.trim() }).then(function () { closeModal(); toast('已結案（沒有拆分）'); if (done) done(null); else route(); }).catch(function (e) { msg.className = 'note bad'; msg.textContent = e.message; }); } }) : null;
+      modal('✂️ 拆分攤主（' + id + '）', [h('div', { class: 'note admx', text: '把被錯誤歸在一起的攤名分開：同一人放同一組，不同人放不同組。「保留」那組繼續使用 ' + id + '，其他組會得到新的攤主ID，並自動記為「無關」（之後不會再被自動關聯或誤合併）。每一格變更都有紀錄，可在後台「稽核紀錄」整批復原。' }),
+        rep && rep.note ? h('div', { class: 'note', text: '回報說明：' + rep.note }) : null, pick.node, h('h4', { text: '預覽', style: 'margin:14px 0 6px' }), pv, note, msg, h('p', { class: 'acts' }, h('button', { class: 'btn ghost', onclick: closeModal, text: '取消' }), rej, go)]);
+      refresh();
+    }).catch(function (e) { toast(e.message); });
   }
   function withdrawFlow() { if (!confirm(t('withdraw_confirm'))) return; apiPost({ action: 'withdraw' }).then(function (j) { toast(t('withdraw_done', { n: j.done })); logout(); }).catch(function (e) { toast(e.message); }); }
 
@@ -772,7 +858,7 @@
     if (parts[0] === 'events') return viewEvents(parts[1]);
     if (parts[0] === 'me') return viewMe();
     if (parts[0] === 'all') return viewAll();
-    if (parts[0] === 'admin') return window.viewAdmin ? window.viewAdmin({ h: h, add: add, clear: clear, t: t, app: app, apiPost: apiPost, setNav: setNav, loading: loading, fail: fail, S: S, thumb: thumb, safeUrl: safeUrl, platOf: platOf, hostOf: hostOf, toast: toast, loadMeta: loadMeta, loadIndex: loadIndex, loadRel: loadRel, needLogin: needLogin, urls: urls, route: route, modal: modal, closeModal: closeModal, reauth: reauth, admState: function () { return S.adm; }, admPush: admPush, admPoll: admPoll }, parts.slice(1)) : viewHome();
+    if (parts[0] === 'admin') return window.viewAdmin ? window.viewAdmin({ h: h, add: add, clear: clear, t: t, app: app, apiPost: apiPost, setNav: setNav, loading: loading, fail: fail, S: S, thumb: thumb, safeUrl: safeUrl, platOf: platOf, hostOf: hostOf, toast: toast, loadMeta: loadMeta, loadIndex: loadIndex, loadRel: loadRel, needLogin: needLogin, urls: urls, route: route, modal: modal, closeModal: closeModal, splitReview: splitReview, reauth: reauth, admState: function () { return S.adm; }, admPush: admPush, admPoll: admPoll }, parts.slice(1)) : viewHome();
     if (parts[0] === 'privacy') return viewPrivacy();
     if (parts[0] === 'help') return viewHelp(parts[1]);
     return viewHome();

@@ -22,14 +22,15 @@
  *   只在網站上審核的站長不要給試算表編輯權；試算表建議只分享給擁有者本人。
  *
  * 部署：部署 › 新增部署 › 類型「網頁應用程式」；執行身分「我」；存取權「所有人」。
- * 版本：2026-11-28 phase7（站長後台提速＋待審核數量 adminCounts＋「使用過的攤名」可隱藏＋作品類型／年齡分級可複選）。
+ * 版本：2026-11-28 phase8（回報關聯錯誤可「拆分攤主」：攤主回報、站長預覽核准或直接拆分、自動記錄為無關、可整批復原；包含 phase7 全部內容）。
+ * 前一版：2026-11-28 phase7（站長後台提速＋待審核數量 adminCounts＋「使用過的攤名」可隱藏＋作品類型／年齡分級可複選）。
  * 前一版：2026-11-24 phase6（販售資訊可加「套組」：💠套組名稱＋1. 2. 編號商品）。
  * 前一版：2026-11-24 phase5（認領驗證方式：SNS 貼文／私訊粉專或 LINE／Discord；不新增欄位，寫在「認領申請」的「驗證方式」欄）。
  * 前一版：2026-11-23 phase4（安全性修正：欄位名稱、網址解析、併入驗證、認領貼文、匯入公式、登入預檢、Drive 範圍、擁有者判斷、公開欄位白名單）
  */
 
 /* ============================== 常數 ============================== */
-var VERSION = '2026-11-28-p7';
+var VERSION = '2026-11-28-p8';
 var SH = {
   DB: '新攤位資料庫',
   LOG: '場次出展紀錄',
@@ -707,7 +708,17 @@ function applyEventCell_(ev, booth, boothNo, field, value, expectOld) {
   return { ok: true, where: ev.code + '!' + colLetter_(ci) + loc.row, before: cur };
 }
 function submitReport_(uid, b) {
-  var a = str_(b.a), c = str_(b.b); if (!/^C\d{5,}$/.test(a) || !/^C\d{5,}$/.test(c)) throw new Error('攤主ID 格式錯誤');
+  var a = str_(b.a); if (!/^C\d{5,}$/.test(a)) throw new Error('攤主ID 格式錯誤');
+  if (b.kind === 'splitOwner') { // p8：回報「這個攤主其實是不同人」，附上分組（以攤名為單位）
+    var mm = mergeMap_(); a = resolveId_(a, mm);
+    var P = ownerParts_(a, readDbC_(), readLogC_()), G = splitGroups_(P, b.groups);
+    var pend = false; rowsFromFirst_(sheet_(SH.EDIT), 19, 13, function (s0) { return s0 === '待審核'; }).rows.forEach(function (r) { if (r[12] === '待審核' && r[2] === '關聯回報' && r[3] === a && r[6] === '應拆分' && r[9] === uid) pend = true; });
+    if (pend) throw new Error('你已經送出過這位攤主的拆分申請，請等站長處理');
+    var disp = G.groups.map(function (g) { return g.map(function (k) { return P.disp[k]; }); });
+    sheet_(SH.EDIT).appendRow([newId_('RP'), now_(), '關聯回報', a, '關聯', 'SPLIT', '應拆分', safeCell_(JSON.stringify(disp)), safeCell_(str_(b.note).slice(0, 300)), uid, 0, '', '待審核', '', '', '', '', '', '']);
+    return { queued: 1 };
+  }
+  var c = str_(b.b); if (!/^C\d{5,}$/.test(c)) throw new Error('攤主ID 格式錯誤');
   sheet_(SH.EDIT).appendRow([newId_('RP'), now_(), '關聯回報', a, '關聯', c, b.kind === 'split' ? '應拆開' : '應合併', '', safeCell_(str_(b.note).slice(0, 300)), uid, 0, '', '待審核', '', '', '', '', '', '']);
   return { queued: 1 };
 }
@@ -1225,10 +1236,10 @@ function adminApi_(a, body, lock) {
     if (a === 'admin.counts') return { ok: true, data: adminCounts_(ctx) }; // p7：輕量、不計入操作頻率上限（每分鐘輪詢用）
     var c = CacheService.getScriptCache(), k = 'arl:' + uid + ':' + Math.floor(Date.now() / 1000 / ADMIN_LIMIT[1]), n = +(c.get(k) || 0) + 1; c.put(k, String(n), ADMIN_LIMIT[1]);
     if (n > ADMIN_LIMIT[0]) throw new Error('站長操作太頻繁，請稍後再試');
-    var READ = { 'admin.home': adminHome_, 'admin.hiddenNames': adminHiddenNames_, 'admin.summary': adminSummary_, 'admin.queue': adminQueue_, 'admin.audit': adminAudit_, 'admin.events': adminEvents_, 'admin.relations': adminRelations_, 'admin.suspensions': adminSuspensions_ };
+    var READ = { 'admin.home': adminHome_, 'admin.hiddenNames': adminHiddenNames_, 'admin.summary': adminSummary_, 'admin.queue': adminQueue_, 'admin.audit': adminAudit_, 'admin.events': adminEvents_, 'admin.relations': adminRelations_, 'admin.splitPreview': adminSplitPreview_, 'admin.suspensions': adminSuspensions_ };
     if (READ[a]) return { ok: true, data: READ[a](ctx, body) };
     lock.waitLock(25000);
-    var WRITE = { 'admin.decide': adminDecide_, 'admin.revert': adminRevert_, 'admin.ownerEdit': adminOwnerEdit_, 'admin.eventEdit': adminEventEdit_, 'admin.relationDecide': adminRelationDecide_,
+    var WRITE = { 'admin.decide': adminDecide_, 'admin.revert': adminRevert_, 'admin.ownerEdit': adminOwnerEdit_, 'admin.eventEdit': adminEventEdit_, 'admin.relationDecide': adminRelationDecide_, 'admin.splitApply': adminSplitApply_, 'admin.splitReject': adminSplitReject_,
       'admin.suspend': adminSuspend_, 'admin.setNameVis': adminSetNameVis_, 'admin.mode': adminMode_, 'admin.eventAdd': adminEventAdd_, 'admin.eventRemove': adminEventRemove_, 'admin.importPreview': adminImport_, 'admin.importCreate': adminImport_,
       'admin.mergeEvent': adminMergeEvent_, 'admin.adminRemove': adminRemove_, 'admin.adminLabel': adminSetLabel_ };
     if (WRITE[a]) return { ok: true, data: WRITE[a](ctx, body, a) };
@@ -1449,6 +1460,7 @@ function adminRelationDecide_(ctx, b) {
   }
   if (dec !== 'merge') throw new Error('未知的判定');
   needFresh_(ctx, '合併攤主');
+  if (!b.force) { var rl = ss_().getSheetByName(SH.REL); if (rl && rl.getLastRow() > 1 && rl.getRange(2, 1, rl.getLastRow() - 1, REL_HDR.length).getDisplayValues().some(function (r) { return r[4] === '無關' && r[8] === '有效' && ((r[2] === A && r[3] === B) || (r[2] === B && r[3] === A)); })) throw new Error('UNRELATED:這兩位已被判定為「無關」（例如拆分後）。若確定要合併，請再確認一次'); }
   var db = readDb_(), lg = readLog_(), rows = [], now = now_();
   db.rows.forEach(function (r, i) { if (r[db.idc] === B) { var where = SH.DB + '!' + colLetter_(db.idc) + (i + 2); db.sheet.getRange(i + 2, db.idc + 1).setValue(A); rows.push([newId_('MG'), now, '攤主合併', A, SH.DB, safeCell_(r[db.nc]), '攤主ID', B, A, ctx.uid, 0, '合併 ' + B + ' → ' + A, '已套用', now, '站長 ' + ctx.admin.label + (note ? '：' + safeCell_(note) : ''), where, B, now, batch]); } });
   lg.rows.forEach(function (r, i) { if (r[lg.C.id] === B) { var where = SH.LOG + '!' + colLetter_(lg.C.id) + (i + 2); lg.sheet.getRange(i + 2, lg.C.id + 1).setValue(A); rows.push([newId_('MG'), now, '攤主合併', A, SH.LOG, safeCell_(r[lg.C.rid]), '攤主ID', B, A, ctx.uid, 0, '合併 ' + B + ' → ' + A, '已套用', now, '站長 ' + ctx.admin.label, where, B, now, batch]); } });
@@ -1464,10 +1476,120 @@ function closeReports_(A, B, memo) {
   var sh = sheet_(SH.EDIT), ed = editStatusRows_();
   ed.forEach(function (r, i) { if (r[2] === '關聯回報' && r[12] === '待審核' && ((r[3] === A && r[5] === B) || (r[3] === B && r[5] === A))) { sh.getRange(i + 2, E_COL.status).setValue('已套用'); sh.getRange(i + 2, E_COL.revNote).setValue(safeCell_(memo)); sh.getRange(i + 2, E_COL.revAt).setValue(now_()); } });
 }
+/* ============================== p8：拆分攤主（把被錯誤歸在一起的不同攤主分開） ==============================
+ * 做法：以「攤名」為單位分組。同一個攤名在「新攤位資料庫」的列與「場次出展紀錄」的列會一起搬走。
+ * 一組留在原本的攤主ID，其餘每組取得新的攤主ID；組與組之間自動記錄為「無關」（關聯判定），之後不會再被自動關聯／誤合併。
+ * 每一格變更都寫進「修改申請」（類型＝攤主拆分，同一個批次ID），可在稽核紀錄整批復原。 */
+var SPLIT_MAX_GROUPS = 6, SPLIT_MAX_NAMES = 60;
+/** 攤主 id 目前所有攤名（主資料庫列＋出展紀錄），以 normName_ 去重；db／lg 可用快取版或即時版。 */
+function ownerParts_(id, db, lg) {
+  var P = { order: [], disp: {}, db: {}, log: {} }, C = lg.C;
+  function reg(n) { var k = normName_(n); if (!k) return ''; if (!P.disp[k]) { P.disp[k] = str_(n).trim(); P.order.push(k); P.db[k] = []; P.log[k] = []; } return k; }
+  db.rows.forEach(function (r, i) { if (r[db.idc] !== id) return; var k = reg(r[db.nc]); if (k) P.db[k].push(i); });
+  lg.rows.forEach(function (r, i) { if (r[C.id] !== id) return; var k = reg(r[C.name]); if (k) P.log[k].push(i); });
+  return P;
+}
+/** 檢查並整理分組：回傳 { groups: [[normKey…]…], rest: [normKey…] }（沒被列到的攤名＝rest，之後併入「保留」那組）。 */
+function splitGroups_(P, groupsIn) {
+  if (!Array.isArray(groupsIn)) throw new Error('請選擇要拆開的攤名');
+  var seen = {}, groups = [];
+  groupsIn.slice(0, SPLIT_MAX_GROUPS + 1).forEach(function (g) {
+    var out = []; (Array.isArray(g) ? g : []).slice(0, SPLIT_MAX_NAMES + 1).forEach(function (n) {
+      var k = normName_(n); if (!k) return; if (!P.disp[k]) throw new Error('這位攤主沒有這個攤名：' + str_(n).slice(0, 40));
+      if (seen[k]) throw new Error('同一個攤名不能放在兩組：' + P.disp[k]); seen[k] = 1; out.push(k); });
+    if (out.length) groups.push(out);
+  });
+  if (groups.length < 2) throw new Error('至少要分成 2 組（每組至少 1 個攤名）');
+  if (groups.length > SPLIT_MAX_GROUPS) throw new Error('一次最多分成 ' + SPLIT_MAX_GROUPS + ' 組');
+  return { groups: groups, rest: P.order.filter(function (k) { return !seen[k]; }) };
+}
+/** 拆分計畫（不寫入）：每組的攤名、主資料列、出展場次、筆名、SNS，以及認領／待審核申請的影響。 */
+function splitPlan_(id, groupsIn, keepIn, db, lg) {
+  var mm = mergeMap_(); if (mm[id]) throw new Error('這個攤主已被合併到 ' + resolveId_(id, mm) + '，請改用合併後的攤主ID');
+  var P = ownerParts_(id, db, lg), G = splitGroups_(P, groupsIn), C = lg.C;
+  var keep = (keepIn === undefined || keepIn === null || keepIn === '') ? -1 : +keepIn;
+  if (!(keep >= 0 && keep < G.groups.length)) { keep = 0; var best = -1; G.groups.forEach(function (g, i) { var n = 0; g.forEach(function (k) { n += P.log[k].length + P.db[k].length; }); if (n > best) { best = n; keep = i; } }); }
+  G.groups[keep] = G.groups[keep].concat(G.rest);
+  var out = { ownerId: id, keep: keep, groups: [], warnings: [], claims: [], rest: G.rest.map(function (k) { return P.disp[k]; }) };
+  G.groups.forEach(function (g, gi) {
+    var o = { index: gi, keep: gi === keep, names: g.map(function (k) { return P.disp[k]; }), dbRows: [], dbN: 0, logN: 0, events: [], pens: [], sns: [] }, evSeen = {}, penSeen = {}, snsSeen = {};
+    g.forEach(function (k) {
+      P.db[k].forEach(function (i) { var r = db.rows[i]; o.dbN++; var pen = str_(r[db.hm[normHeader_('筆名')]]).trim(); if (pen && !penSeen[pen]) { penSeen[pen] = 1; o.pens.push(pen); }
+        if (o.dbRows.length < 8) o.dbRows.push({ row: i + 2, name: str_(r[db.nc]) });
+        SNS_COLS.forEach(function (h) { var j = db.hm[normHeader_(h)]; if (j === undefined || !r[j]) return; splitUrls_(r[j]).forEach(function (u) { var s = snsKey_(u); if (s && !snsSeen[s]) { snsSeen[s] = 1; if (o.sns.length < 24) o.sns.push(s); } }); }); });
+      P.log[k].forEach(function (i) { o.logN++; var e = str_(lg.rows[i][C.ev]); if (e && !evSeen[e]) { evSeen[e] = 1; o.events.push(e); } });
+    });
+    out.groups.push(o);
+  });
+  var nameGroup = {}; out.groups.forEach(function (o, gi) { o.names.forEach(function (n) { nameGroup[normName_(n)] = gi; }); });
+  claimRows_().forEach(function (r) { if (r[2] !== id || r[9] !== '核准') return; var gi = nameGroup[normName_(r[3])];
+    out.claims.push({ who: str_(r[4]).slice(0, 10), name: str_(r[3]), group: gi === undefined ? -1 : gi }); });
+  if (out.claims.length) out.warnings.push('此攤主已有 ' + out.claims.length + ' 位認領者；認領留在「保留」那組的攤主ID。拆出去的組會是新的、尚未有人認領的攤主。');
+  out.claims.forEach(function (c) { if (c.group >= 0 && c.group !== keep) out.warnings.push('認領者（' + c.who + '）認領的攤名「' + c.name + '」在被拆出去的組；建議改選保留該組。'); });
+  if (ownerSuspended_(id)) out.warnings.push('此攤主目前被鎖定（停權／鎖定中）。');
+  var open = 0; rowsFromFirst_(sheet_(SH.EDIT), 19, 13, function (s0) { return OPEN_ST.indexOf(s0) >= 0; }).rows.forEach(function (r) { if (OPEN_ST.indexOf(r[12]) >= 0 && r[2] === '主資料修改' && r[3] === id) open++; });
+  if (open) out.warnings.push('有 ' + open + ' 筆待處理的主資料修改申請；屬於被拆出去的攤名者會自動改指向新攤主ID。');
+  return out;
+}
+function adminSplitPreview_(ctx, b) {
+  var id = str_(b.ownerId); if (!/^C\d{5,}$/.test(id)) throw new Error('攤主ID 格式錯誤');
+  var db = readDbC_(), lg = readLogC_(), all = ownerParts_(id, db, lg);
+  if (b.namesOnly) { // 開啟拆分視窗時：這位攤主所有攤名，各自的資料列數、場次數、筆名、SNS
+    var hm = db.hm, names = all.order.map(function (k) {
+      var o = { name: all.disp[k], dbN: all.db[k].length, logN: all.log[k].length, pens: [], sns: [] }, ss = {};
+      all.db[k].forEach(function (i) { var r = db.rows[i], pen = str_(r[hm[normHeader_('筆名')]]).trim(); if (pen && o.pens.indexOf(pen) < 0) o.pens.push(pen);
+        SNS_COLS.forEach(function (h) { var j = hm[normHeader_(h)]; if (j === undefined || !r[j]) return; splitUrls_(r[j]).forEach(function (u) { var x = snsKey_(u); if (x && !ss[x] && o.sns.length < 12) { ss[x] = 1; o.sns.push(x); } }); }); });
+      return o; });
+    return { ownerId: id, names: names };
+  }
+  return splitPlan_(id, b.groups, b.keep, db, lg);
+}
+/** 站長核准（或直接）拆分。會取得新的攤主ID、搬移資料列、寫入「無關」判定與稽核紀錄。需 10 分鐘內重新登入。 */
+function adminSplitApply_(ctx, b) {
+  needFresh_(ctx, '拆分攤主');
+  var id = str_(b.ownerId), rid0 = str_(b.reportId), note = str_(b.note).slice(0, 300); if (!/^C\d{5,}$/.test(id)) throw new Error('攤主ID 格式錯誤');
+  var rep = null; if (rid0) { var ed0 = editStatusRows_(); for (var q = 0; q < ed0.length; q++) if (ed0[q][0] === rid0) { rep = { n: q + 2, r: ed0[q] }; break; }
+    if (!rep || rep.r[2] !== '關聯回報' || rep.r[12] !== '待審核' || rep.r[3] !== id) throw new Error('找不到這筆待審核的拆分申請（可能已被處理）'); }
+  var db = readDb_(), lg = readLog_(), plan = splitPlan_(id, b.groups, b.keep, db, lg), C = lg.C, P = ownerParts_(id, db, lg);
+  var batch = newId_('SP'), now = now_(), by = '站長 ' + ctx.admin.label + (note ? '：' + safeCell_(note) : ''), rows = [], created = [];
+  var gkeys = plan.groups.map(function (o) { return o.names.map(normName_); });
+  var newIds = plan.groups.map(function (o, gi) { if (gi === plan.keep) return id; var nid = nextOwnerId_(); created.push({ id: nid, names: o.names }); return nid; });
+  var moveTo = {}; gkeys.forEach(function (ks, gi) { ks.forEach(function (k) { if (gi !== plan.keep) moveTo[k] = newIds[gi]; }); });
+  Object.keys(moveTo).forEach(function (k) {
+    P.db[k].forEach(function (i) { var where = SH.DB + '!' + colLetter_(db.idc) + (i + 2); db.sheet.getRange(i + 2, db.idc + 1).setValue(moveTo[k]);
+      rows.push([newId_('SG'), now, '攤主拆分', id, SH.DB, safeCell_(db.rows[i][db.nc]), '攤主ID', id, moveTo[k], ctx.uid, 0, '拆分 ' + id + ' → ' + moveTo[k], '已套用', now, by, where, id, now, batch]); });
+    P.log[k].forEach(function (i) { var where = SH.LOG + '!' + colLetter_(C.id) + (i + 2); lg.sheet.getRange(i + 2, C.id + 1).setValue(moveTo[k]);
+      rows.push([newId_('SG'), now, '攤主拆分', id, SH.LOG, safeCell_(lg.rows[i][C.rid]), '攤主ID', id, moveTo[k], ctx.uid, 0, '拆分 ' + id + ' → ' + moveTo[k], '已套用', now, by, where, id, now, batch]); });
+  });
+  if (!rows.length) throw new Error('沒有任何資料列需要搬移');
+  var es = sheet_(SH.EDIT); es.getRange(es.getLastRow() + 1, 1, rows.length, 19).setValues(rows);
+  // 待處理的主資料修改：屬於被搬走攤名者改指向新攤主ID
+  var redirected = 0; editStatusRows_().forEach(function (r, i) { if (r[2] !== '主資料修改' || r[3] !== id || OPEN_ST.indexOf(r[12]) < 0) return; var to = moveTo[normName_(r[5])]; if (to) { es.getRange(i + 2, E_COL.owner).setValue(to); redirected++; } });
+  // 無關判定：保留組與每個新攤主、新攤主彼此之間（之後不會再被自動關聯或誤合併）
+  var rs = ensureTab_(SH.REL, REL_HDR), rel = [], label = safeCell_(ctx.admin.label);
+  for (var i = 0; i < newIds.length; i++) for (var j = i + 1; j < newIds.length; j++) {
+    var pa = newIds[j] === id ? newIds[j] : newIds[i], pb = pa === newIds[i] ? newIds[j] : newIds[i]; // 保留的原攤主ID放在 A 欄
+    rel.push([newId_('RJ'), now, pa, pb, '無關', ctx.uid, label, safeCell_('拆分自 ' + id + (note ? '：' + note : '')), '有效', batch]); }
+  rs.getRange(rs.getLastRow() + 1, 1, rel.length, REL_HDR.length).setValues(rel);
+  var hid = !!hiddenNames_()[id]; if (hid) created.forEach(function (c) { ensureTab_(SH.NAMEVIS, NV_HDR).appendRow([c.id, '隱藏', now, safeCell_('站長 ' + ctx.admin.label), '拆分自 ' + id + '（沿用「隱藏舊攤名」）']); });
+  if (rep) { es.getRange(rep.n, E_COL.status).setValue('已套用'); es.getRange(rep.n, E_COL.revAt).setValue(now); es.getRange(rep.n, E_COL.revNote).setValue(safeCell_(ctx.admin.label + '：已拆分 → ' + created.map(function (c) { return c.id; }).join('、'))); }
+  alog_(ctx.uid, '拆分攤主', id, '攤主ID', id, created.map(function (c) { return c.id + '（' + c.names.join('、') + '）'; }).join('；'), rows.length + ' 列', batch, rid0, (note ? note + '｜' : '') + '保留組：' + plan.groups[plan.keep].names.join('、') + (redirected ? '｜待處理申請改指向 ' + redirected + ' 筆' : ''));
+  bumpVersion_();
+  return { ok: true, batch: batch, keep: id, created: created, moved: rows.length, redirected: redirected };
+}
+function adminSplitReject_(ctx, b) {
+  var rid = str_(b.reportId), note = str_(b.note).slice(0, 300), ed = editStatusRows_(), sh = sheet_(SH.EDIT);
+  for (var i = 0; i < ed.length; i++) if (ed[i][0] === rid) {
+    if (ed[i][2] !== '關聯回報' || ed[i][12] !== '待審核') throw new Error('這筆申請已被處理');
+    sh.getRange(i + 2, E_COL.status).setValue('拒絕'); sh.getRange(i + 2, E_COL.revAt).setValue(now_()); sh.getRange(i + 2, E_COL.revNote).setValue(safeCell_(ctx.admin.label + '：不拆分' + (note ? '（' + note + '）' : '')));
+    alog_(ctx.uid, '拒絕拆分申請', ed[i][3], '', '', '', SH.EDIT, '', rid, note); bumpVersion_(); return { ok: true };
+  }
+  throw new Error('找不到這筆申請');
+}
 function adminRelations_(ctx) {
   var out = { decisions: [], reports: [] }, rs = ss_().getSheetByName(SH.REL);
   if (rs && rs.getLastRow() > 1) rs.getRange(2, 1, rs.getLastRow() - 1, REL_HDR.length).getDisplayValues().forEach(function (r) { out.decisions.push({ id: r[0], at: r[1], a: r[2], b: r[3], decision: r[4], by: r[6], note: r[7], status: r[8], batch: r[9] }); });
-  rowsFromFirst_(sheet_(SH.EDIT), 19, 13, function (s0) { return s0 === '待審核'; }).rows.forEach(function (r) { if (r[2] === '關聯回報' && r[12] === '待審核') out.reports.push({ id: r[0], at: r[1], a: r[3], b: r[5], kind: r[6], note: r[8] }); });
+  rowsFromFirst_(sheet_(SH.EDIT), 19, 13, function (s0) { return s0 === '待審核'; }).rows.forEach(function (r) { if (r[2] === '關聯回報' && r[12] === '待審核') { var rp = { id: r[0], at: r[1], a: r[3], b: r[5], kind: r[6], note: r[8] }; if (r[6] === '應拆分') { try { rp.groups = JSON.parse(r[7]); } catch (e) { rp.groups = []; } rp.b = ''; } out.reports.push(rp); } });
   out.merged = mergeMap_(); return out;
 }
 function adminSuspensions_() {

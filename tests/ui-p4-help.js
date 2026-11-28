@@ -74,7 +74,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     p = await pg(`?theme=dark&lang=${L}#/help/claim`, { w: 1100, h: 900, wait: 1200 });
     const ht = await p.evaluate(() => ({ n: document.querySelectorAll('.htask').length, img: document.querySelectorAll('.hshot').length, faq: document.querySelectorAll('details.faq').length, nav: !!document.querySelector('#nav a[href="#/help"]') }));
     const body = await p.$eval('#app', e => e.textContent);
-    ok(L + ' 使用說明頁：8 個任務、8 張截圖、常見問題、導覽列連結', ht.n === 8 && ht.img === 8 && ht.faq >= 6 && ht.nav, JSON.stringify(ht));
+    ok(L + ' 使用說明頁：9 個任務、9 張截圖、常見問題、導覽列連結', ht.n === 9 && ht.img === 9 && ht.faq >= 7 && ht.nav, JSON.stringify(ht));
     ok(L + ' 說明有複選與隱藏舊攤名', (L === 'zh' && /隱藏舊攤名/.test(body) && /原創/.test(body) && /二創參考作品/.test(body) && /自動更新/.test(body) === false) || (L === 'en' && /Hide past names/.test(body) && /Fan work/.test(body) && /二創參考作品/.test(body)) || (L === 'ja' && /過去のブース名を隠す/.test(body) && /二次創作/.test(body) && /二創參考作品/.test(body)), body.slice(0, 80));
     if (L === 'zh') await p.screenshot({ path: '/tmp/p4shots/help_zh_dark.png', fullPage: true }); await p.close();
   }
@@ -97,13 +97,13 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   p = await pg('?theme=light&lang=zh&devlogin=dev-admin#/admin/help/editors', { wait: 2500, h: 900 });
   const ah = await p.evaluate(() => ({ n: document.querySelectorAll('.htask').length, img: document.querySelectorAll('.hshot').length, faq: document.querySelectorAll('details.faq').length }));
   const atxt = await p.$eval('#app', e => e.textContent);
-  ok('站長使用說明：9 個任務、9 張截圖、常見問題', ah.n === 9 && ah.img === 9 && ah.faq >= 5, JSON.stringify(ah));
+  ok('站長使用說明：10 個任務、10 張截圖、常見問題', ah.n === 10 && ah.img === 10 && ah.faq >= 7, JSON.stringify(ah));
   ok('站長說明有待審核數字、重新整理、自動更新與橫幅', /待審核數量/.test(atxt) && /重新整理/.test(atxt) && /自動更新（每分鐘）/.test(atxt) && /有新的待審核項目/.test(atxt) && /隱藏舊攤名/.test(atxt), atxt.replace(/\s+/g,' ').slice(0,120));
   await p.screenshot({ path: '/tmp/p4shots/admin_help.png', fullPage: true }); await p.close();
   p = await pg('?theme=light&lang=zh&devlogin=dev-admin#/admin/queue', { wait: 2500 });
   const cl = await p.$eval('#app', e => e.textContent); ok('認領卡標示「帳號相符，仍需確認貼文含驗證碼」', /帳號相符，仍需確認貼文含驗證碼/.test(cl)); await p.close();
   // 圖片都在
   const imgs = await (await pg('?lang=zh#/help')).evaluate(async () => { const out = []; for (const i of document.querySelectorAll('.hshot')) { const r = await fetch(i.src); out.push(r.status); } return out; });
-  ok('攤主說明截圖都存在（8 張）', imgs.length === 8 && imgs.every(s => s === 200), imgs.join(','));
+  ok('攤主說明截圖都存在（9 張）', imgs.length === 9 && imgs.every(s => s === 200), imgs.join(','));
   await b.close(); console.log(res.join('\n')); if (errs.length) console.log('PAGE ERRORS:\n' + errs.join('\n'));
 })().catch(e => { console.error(e); console.log(res.join('\n')); process.exit(1); });

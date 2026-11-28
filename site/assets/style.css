@@ -161,3 +161,11 @@ nav.side{display:block;margin-left:0;align-self:start;position:sticky;top:80px}
 .nvbox{margin:10px 0;padding:10px 12px;border:1px dashed var(--border);border-radius:10px}
 .admtool{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 10px}.admtool .btn{min-height:40px}.admtool label{display:inline-flex;gap:6px;align-items:center;min-height:40px}
 .admnew{cursor:pointer;margin-bottom:10px}
+/* p8：拆分攤主 */
+.sp-it{border:1px solid var(--border);border-radius:12px;padding:8px 12px;margin:8px 0;background:rgba(255,255,255,.03)}
+.sp-nm{font-weight:700;font-size:15px}
+.sp-b{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.sp-b .pill{min-height:34px}
+.sp-sum{margin:10px 0 4px;padding:8px 12px;border-radius:12px;border:1px dashed var(--border);font-size:13px;line-height:1.7}
+.sp-pv .qi label{cursor:pointer}
+[data-theme=light] .sp-it{background:rgba(20,40,80,.03)}
