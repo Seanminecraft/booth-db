@@ -283,6 +283,13 @@
   }
 
   /* ---------- 整理中場次 ---------- */
+  function eventDays(d) { var n = +((d && d.days) || 0); return n === 1 || n === 2 || n === 3 ? n : 2; }
+  function boothNoOf(b) { return (b && (b.day1 || b.day2 || b.day3)) || ''; }
+  function boothDaysLine(d, b) {
+    var n = eventDays(d), parts = [];
+    for (var i = 1; i <= n; i++) parts.push(t('day' + i) + ' ' + (b['day' + i] || '—'));
+    return parts.join(' ・ ');
+  }
   function viewEvents(code) {
     setNav('events'); loading();
     loadMeta().then(function (m) {
@@ -301,7 +308,7 @@
         add(box, list);
         function render() {
           var q = nk(input.value), mine = d.booths.filter(function (b) { return b.id && owned.indexOf(b.id) >= 0; });
-          var rows = q ? d.booths.filter(function (b) { return nk(b.name + '|' + b.day1 + '|' + b.day2 + '|' + (b.fields['筆名'] || '')).indexOf(q) >= 0; }) : mine.concat(d.booths.filter(function (b) { return mine.indexOf(b) < 0; }));
+          var rows = q ? d.booths.filter(function (b) { return nk(b.name + '|' + (b.day1 || '') + '|' + (b.day2 || '') + '|' + (b.day3 || '') + '|' + (b.fields['筆名'] || '')).indexOf(q) >= 0; }) : mine.concat(d.booths.filter(function (b) { return mine.indexOf(b) < 0; }));
           clear(list); add(list, rows.slice(0, 80).map(function (b) { return boothCard(d, b, owned.indexOf(b.id) >= 0, isAdm); }));
           if (rows.length > 80) add(list, h('div', { class: 'muted', text: t('showing', { n: 80 }) }));
         }
@@ -314,7 +321,7 @@
     Object.keys(f).forEach(function (k) { if (TEXT_FIELDS.indexOf(k) < 0) urls(f[k]).forEach(function (u) { if (links.indexOf(u) < 0) links.push(u); }); });
     return h('div', { class: 'card bk' + (mine ? ' mine' : '') },
       h('div', { class: 'oc', style: 'cursor:default;padding:0;background:none' }, b.thumb ? thumb(b.thumb) : null,
-        h('div', { class: 'bd' }, h('div', { class: 'nm', text: b.name }), h('div', { class: 'meta' }, t('day1') + ' ' + (b.day1 || '—') + ' ・ ' + t('day2') + ' ' + (b.day2 || '—')))),
+        h('div', { class: 'bd' }, h('div', { class: 'nm', text: b.name }), h('div', { class: 'meta' }, boothDaysLine(d, b)))),
       ['筆名', '創作者類型', '商品年齡分類', '作品類型 (原創、二創)', '二創參考作品 (原創免填)', '販售資訊', '特殊標籤或備註'].filter(function (k) { if (!f[k]) return false; return !(k === REF_F && f[TYPE_F] && multiParse(TYPE_F, f[TYPE_F]).sel.indexOf('二創') < 0); /* 只選原創時不顯示二創參考作品 */ }).map(function (k) { return h('div', { class: 'f' + (k === '販售資訊' ? ' sales' : '') }, h('i', { text: k.replace(/ \(.*\)$/, '') }), k === '販售資訊' ? renderSales(f[k]) : MULTI[k] ? showMulti(k, f[k]) : f[k]); }),
       links.length ? h('div', { class: 'sns', style: 'margin-top:6px' }, links.slice(0, 10).map(snsLink)) : null,
       h('div', { class: 'acts', style: 'margin-top:8px' }, b.id ? h('a', { class: 'btn ghost', href: '#/o/' + b.id, text: t('ev_open_owner') }) : null,
@@ -696,9 +703,9 @@
     var thumbIn = h('input', { class: 'in', placeholder: 'https://drive.google.com/file/d/…/view' }), tres = h('span', { class: 'muted' });
     var thumbBox = h('div', { class: 'card', style: 'margin:12px 0 0;padding:12px' }, h('div', { class: 'k' }, t('thumb_title'), ' ', helpQ('thumb')), thumbIn,
       h('p', { class: 'acts' }, tres, h('button', { class: 'btn ghost', onclick: function () { apiPost({ action: 'checkThumb', url: thumbIn.value }).then(function (j) { tres.textContent = j.status === 'PUBLIC' ? t('thumb_public') : j.status === 'BAD_LINK' ? t('thumb_bad') : t('thumb_not_public') + '（' + j.status + '）'; }).catch(function (e) { tres.textContent = e.message; }); }, text: t('thumb_check') }),
-        h('button', { class: 'btn', onclick: function () { apiPost({ action: 'thumb', ownerId: b.id, event: d.code, booth: b.name, boothNo: b.day1 || b.day2, url: thumbIn.value }).then(function (j) { tres.textContent = j.data.applied ? t('sent_live', { a: j.data.applied, q: j.data.queued }) : t('sent_queue', { n: j.data.queued }); }).catch(function (e) { tres.textContent = e.message; }); }, text: t('submit') })));
+        h('button', { class: 'btn', onclick: function () { apiPost({ action: 'thumb', ownerId: b.id, event: d.code, booth: b.name, boothNo: boothNoOf(b), url: thumbIn.value }).then(function (j) { tres.textContent = j.data.applied ? t('sent_live', { a: j.data.applied, q: j.data.queued }) : t('sent_queue', { n: j.data.queued }); }).catch(function (e) { tres.textContent = e.message; }); }, text: t('submit') })));
     modal(t('fill_title') + '：' + d.code + ' ／ ' + b.name, fieldForm(EVENT_EDITABLE, b.fields, function (ch) {
-      return apiPost({ action: 'eventfill', ownerId: b.id, event: d.code, booth: b.name, boothNo: b.day1 || b.day2, changes: ch }).then(function (j) { delete S.events[d.code]; return j.data; });
+      return apiPost({ action: 'eventfill', ownerId: b.id, event: d.code, booth: b.name, boothNo: boothNoOf(b), changes: ch }).then(function (j) { delete S.events[d.code]; return j.data; });
     }, h('div', { class: 'note ' + (d.mode === 'live' ? 'good' : 'warn'), text: d.mode === 'live' ? t('ev_mode_live') : t('ev_mode_queue') }))).appendChild(thumbBox);
   }
 
@@ -720,7 +727,7 @@
     var expect = {}; Object.keys(b.fields).forEach(function (k) { expect[k] = b.fields[k]; });
     modal('🛠 站長編輯：' + d.code + ' ／ ' + b.name, fieldForm(EVENT_EDITABLE, b.fields, function (ch) {
       var ex = {}; Object.keys(ch).forEach(function (k) { ex[k] = expect[k] || ''; });
-      return adminCall({ action: 'admin.eventEdit', event: d.code, booth: b.name, boothNo: b.day1 || b.day2, changes: ch, expect: ex }).then(function (j) { delete S.events[d.code]; return adminResult(j.data); });
+      return adminCall({ action: 'admin.eventEdit', event: d.code, booth: b.name, boothNo: boothNoOf(b), changes: ch, expect: ex }).then(function (j) { delete S.events[d.code]; return adminResult(j.data); });
     }, adminNote(), true));
   }
   /** 站長高風險操作：要求 10 分鐘內重新以 Google 登入（伺服器檢查登入時間）。 */

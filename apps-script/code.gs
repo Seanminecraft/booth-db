@@ -8,7 +8,7 @@
  *   HMAC_SECRET            必填。選單「🔑 初始化設定」會自動產生（隨機 64 字元）。
  *   OAUTH_CLIENT_ID        必填。Google Identity Services 的 OAuth 用戶端 ID（網頁應用程式）。
  *   EVENT_FILL_MODE        選填。queue（預設，攤主填寫需站長核准）或 live（已核准攤主的低風險填寫即時寫入，可一鍵復原）。
- *   ACTIVE_EVENTS          選填。整理中場次 JSON 陣列，由選單「⚙️ 整理中場次設定」維護。
+ *   ACTIVE_EVENTS          選填。整理中場次 JSON 陣列（可含 days：1／2／3），由選單「⚙️ 整理中場次設定」或站長後台維護。
  *   SAFE_BROWSING_API_KEY  選填。Google Safe Browsing v4 API 金鑰；未設定時略過該檢查並在審核畫面標示「未檢查」。
  *   ALERT_EMAIL            選填。可疑修改通知信箱；未設定時寄給本指令碼擁有者。
  *   SITE_ORIGIN            選填。網站網址（例：https://xxx.github.io/booth-db），只用於通知信內的連結。
@@ -22,7 +22,8 @@
  *   只在網站上審核的站長不要給試算表編輯權；試算表建議只分享給擁有者本人。
  *
  * 部署：部署 › 新增部署 › 類型「網頁應用程式」；執行身分「我」；存取權「所有人」。
- * 版本：2026-11-28 phase8（回報關聯錯誤可「拆分攤主」：攤主回報、站長預覽核准或直接拆分、自動記錄為無關、可整批復原；包含 phase7 全部內容）。
+ * 版本：2026-11-28 phase9（場次可設 1／2／3 天：攤位卡與匯入支援第三天；FF48 預設 3 天；攤位號改依欄位標題讀取。包含 phase8 全部內容）。
+ * 前一版：2026-11-28 phase8（回報關聯錯誤可「拆分攤主」：攤主回報、站長預覽核准或直接拆分、自動記錄為無關、可整批復原；包含 phase7 全部內容）。
  * 前一版：2026-11-28 phase7（站長後台提速＋待審核數量 adminCounts＋「使用過的攤名」可隱藏＋作品類型／年齡分級可複選）。
  * 前一版：2026-11-24 phase6（販售資訊可加「套組」：💠套組名稱＋1. 2. 編號商品）。
  * 前一版：2026-11-24 phase5（認領驗證方式：SNS 貼文／私訊粉專或 LINE／Discord；不新增欄位，寫在「認領申請」的「驗證方式」欄）。
@@ -30,7 +31,7 @@
  */
 
 /* ============================== 常數 ============================== */
-var VERSION = '2026-11-28-p8';
+var VERSION = '2026-11-28-p9';
 var SH = {
   DB: '新攤位資料庫',
   LOG: '場次出展紀錄',
@@ -97,6 +98,21 @@ function fillMode_() { return prop_('EVENT_FILL_MODE', 'queue') === 'live' ? 'li
 function activeEvents_() { try { return JSON.parse(prop_('ACTIVE_EVENTS', '[]')) || []; } catch (e) { return []; } }
 function setActiveEvents_(list) { setProp_('ACTIVE_EVENTS', JSON.stringify(list)); bumpVersion_(); }
 function findEvent_(code) { var l = activeEvents_(); for (var i = 0; i < l.length; i++) if (l[i].code === code) return l[i]; return null; }
+/** 場次天數（1／2／3）。優先用 ACTIVE_EVENTS.days；否則整理表若有第三天資料→3，已知三天場（FF48）→3，沒有「第二天」欄→1，其餘預設 2。 */
+var DEFAULT_EVENT_DAYS = { FF48: 3 };
+function clampDays_(n) { n = +n; return n === 1 || n === 2 || n === 3 ? n : 0; }
+function evCol_(E, name) { var i = E.hm[normHeader_(name)]; return i === undefined ? -1 : i; }
+function evCell_(E, r, name) { var c = evCol_(E, name); return c >= 0 ? str_(r[c]) : ''; }
+function eventDaysOf_(ev, E) {
+  var set = ev ? clampDays_(ev.days) : 0; if (set) return set;
+  if (E) {
+    var c3 = evCol_(E, '第三天');
+    if (c3 >= 0) { for (var i = 0; i < E.rows.length; i++) if (str_(E.rows[i][c3]).trim()) return 3; }
+    if (evCol_(E, '第二天') < 0 && evCol_(E, '第一天') >= 0) return 1;
+  }
+  var def = ev ? DEFAULT_EVENT_DAYS[String(ev.code || '').toUpperCase()] : 0;
+  return clampDays_(def) || 2;
+}
 
 /* ============================== 工具 ============================== */
 function now_() { return Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy-MM-dd HH:mm:ss'); }
@@ -196,7 +212,7 @@ function buildIndex_() {
   return { v: version_(), built: now_(), events: evs, active: activeEvents_().map(publicEvent_), owners: list,
     fields: ['id', 'name', 'variants', 'type', 'events', 'thumb', 'platforms', 'dbRows', 'handles', 'namesHidden'] };
 }
-function publicEvent_(e) { return { code: e.code, name: e.name, start: e.start || '', status: e.status || '整理中' }; }
+function publicEvent_(e) { return { code: e.code, name: e.name, start: e.start || '', status: e.status || '整理中', days: eventDaysOf_(e) }; }
 
 /** 單一攤主的完整資料。 */
 function ownerDetail_(id, full) {
@@ -287,9 +303,9 @@ function eventData_(code) {
       E.hdr.forEach(function (h, j) { var cf = canonEventHeader_(h); if (cf && j > 0 && r[j] && !isLockedHeader_(h, false)) f[cf] = r[j]; }); // 只公開可填欄位（白名單），鍵用正式欄名
       var th = ''; if (thumbCol !== undefined && r[thumbCol]) { var fid = driveId_(r[thumbCol]); if (fid) { var st = thumbStatusCached_(fid, false); if (st === null && budget > 0) { st = thumbStatusCached_(fid, true); budget--; } if (st === 'PUBLIC') th = fid; } }
       delete f['縮圖[請備註]'];
-      booths.push({ row: i + 2, name: name, day1: r[2] || '', day2: r[3] || '', id: idOf[normName_(name)] || '', fields: f, thumb: th });
+      booths.push({ row: i + 2, name: name, day1: evCell_(E, r, '第一天'), day2: evCell_(E, r, '第二天'), day3: evCell_(E, r, '第三天'), id: idOf[normName_(name)] || '', fields: f, thumb: th });
     });
-    return { code: code, name: ev.name, start: ev.start || '', mode: fillMode_(), booths: booths, built: now_() };
+    return { code: code, name: ev.name, start: ev.start || '', mode: fillMode_(), days: eventDaysOf_(ev, E), booths: booths, built: now_() };
   });
 }
 function canonEventHeader_(h) { var n = normHeader_(h); for (var i = 0; i < EVENT_EDITABLE.length; i++) if (normHeader_(EVENT_EDITABLE[i]) === n) return EVENT_EDITABLE[i]; return ''; }
@@ -687,12 +703,12 @@ function submitEventFill_(uid, me, b) {
   if (maxRisk >= 50) alert_('可疑場次填寫', uid + ' 對 ' + code + '/' + booth + ' 提交修改，最高風險 ' + maxRisk);
   return { queued: queued, applied: applied, mode: live ? 'live' : 'queue', batch: batch };
 }
-/** 在場次整理表中找到攤位所在列：攤位名稱完全相同（去頭尾空白），若有多列再以攤位編號（第一天/第二天）區分。 */
+/** 在場次整理表中找到攤位所在列：攤位名稱完全相同（去頭尾空白），若有多列再以攤位編號（第一天/第二天/第三天）區分。 */
 function locateEventRow_(E, booth, boothNo) {
   var target = str_(booth).trim(), hits = [];
   E.rows.forEach(function (r, i) { if (str_(r[0]).trim() === target) hits.push(i); });
   if (!hits.length) { var nn = normName_(target); E.rows.forEach(function (r, i) { if (normName_(r[0]) === nn) hits.push(i); }); }
-  if (hits.length > 1 && boothNo) { var bn = str_(boothNo).replace(/\s/g, ''); hits = hits.filter(function (i) { var r = E.rows[i]; return (str_(r[2]) + ',' + str_(r[3])).replace(/\s/g, '').split(',').indexOf(bn) >= 0; }); }
+  if (hits.length > 1 && boothNo) { var bn = str_(boothNo).replace(/\s/g, ''); hits = hits.filter(function (i) { return (evCell_(E, E.rows[i], '第一天') + ',' + evCell_(E, E.rows[i], '第二天') + ',' + evCell_(E, E.rows[i], '第三天')).replace(/\s/g, '').split(',').indexOf(bn) >= 0; }); }
   if (hits.length === 1) return { index: hits[0], row: hits[0] + 2 };
   return { error: hits.length ? '整理表中有多列同名攤位，需站長處理' : '整理表中找不到此攤位：' + target };
 }
@@ -979,8 +995,34 @@ function nextOwnerId_() { ensureOwnerSeq_(); var p = PropertiesService.getScript
 function nextLogSeq_(lg) { var max = 0; lg.rows.forEach(function (r) { var m = str_(r[lg.C.rid]).match(/^E(\d+)$/); if (m) max = Math.max(max, +m[1]); }); return max + 1; }
 
 /* ============================== 匯入新場次攤位名單 ============================== */
-/** 解析主辦方攤位名單（任何試算表；可由 xlsx/csv 上傳後以 Google 試算表開啟）。回傳依攤位編號排序、同名合併的列表。 */
-function parseBoothList_(values) {
+/** 把「參加日期／天數」欄的文字判成要寫入哪幾天。days=3 時，「三天／全」進三欄，「兩天」仍只進第一、第二天。 */
+function dayFlags_(label, days) {
+  var d = normHeader_(label); days = days || 2;
+  if (!d) return { all: true, all3: days >= 3 };
+  var nth = /第/.test(d);
+  if (days >= 3 && !nth && /^(三天|三全日|全部|全天|全日|全場|全|alldays?|all|123|1[^0-9]*2[^0-9]*3)/.test(d)) return { all: true, all3: true };
+  if (!nth && /^(兩天|兩日|二天|雙天|both|12|1[^0-9]*2$|六日)/.test(d)) return { all: true };
+  if (days < 3 && !nth && /^(全|全日|全場|全天|all)/.test(d)) return { all: true };
+  if (/^(第三天|第3天|day3|d3|3日目)$/.test(d) || (days >= 3 && /^(3|三)$/.test(d))) return { d3: true };
+  if (/^(第二天|第2天|day2|d2|2日目|週日|星期日|sunday)$/.test(d) || /^(2|二)$/.test(d)) return { d2: true };
+  if (/^(第一天|第1天|day1|d1|1日目|週六|星期六|saturday)$/.test(d) || /^(1|一)$/.test(d)) return { d1: true };
+  if (days >= 3 && /3|三/.test(d) && !/第[一二12]/.test(d) && !/兩/.test(d)) return { d3: true };
+  if (/2|二|sun|週日|星期日/.test(d)) return { d2: true };
+  return { d1: true };
+}
+function inferListDays_(values, hr, cols) {
+  if (cols.d3 >= 0) return 3;
+  if (cols.day >= 0) {
+    for (var i = hr + 1; i < values.length; i++) {
+      var d = normHeader_(values[i][cols.day]); if (!d) continue;
+      if (/第三|第3天|day3|d3|3日目|三天/.test(d) || /1[^0-9]*2[^0-9]*3/.test(d)) return 3;
+    }
+  }
+  if (cols.d1 >= 0 && cols.d2 < 0 && cols.day < 0 && cols.booth < 0) return 1;
+  return 0;
+}
+/** 解析主辦方攤位名單（任何試算表；可由 xlsx/csv 上傳後以 Google 試算表開啟）。回傳依攤位編號排序、同名合併的列表。daysHint：1／2／3，未給則依名單欄位與「參加日期」判斷。 */
+function parseBoothList_(values, daysHint) {
   var NAME = ['攤位名稱', '社團名稱', '攤名', '社團', '名稱', 'circle', 'circlename', 'boothname', '攤商名稱'], PEN = ['筆名', '作者', '攤主', 'pen', 'penname', '作者名'];
   var D1 = ['第一天', 'day1', 'd1', '第1天', '週六', '星期六', '六'], D2 = ['第二天', 'day2', 'd2', '第2天', '週日', '星期日', '日'], D3 = ['第三天', 'day3', 'd3', '第3天'];
   var BOOTH = ['攤位編號', '攤位', '攤號', '攤位號', '位置', 'booth', 'boothno', 'space'], DAY = ['日期', '參加日期', '天數', '參展日', 'day', '場次日'];
@@ -989,41 +1031,65 @@ function parseBoothList_(values) {
   for (var r = 0; r < Math.min(10, values.length); r++) { var c = find(values[r], NAME); if (c >= 0) { hr = r; break; } }
   if (hr < 0) throw new Error('找不到「攤位名稱／社團名稱」標題列（請確認名單前 10 列內有標題）');
   var h = values[hr]; cols = { name: find(h, NAME), pen: find(h, PEN), d1: find(h, D1), d2: find(h, D2), d3: find(h, D3), booth: find(h, BOOTH), day: find(h, DAY) };
+  var inferred = inferListDays_(values, hr, cols), days = clampDays_(daysHint) || inferred || 2;
   var map = {}, order = [];
   function add(arr, v) { str_(v).split(/[,，、\/\s]+/).map(function (x) { return x.trim(); }).filter(Boolean).forEach(function (x) { if (arr.indexOf(x) < 0) arr.push(x); }); }
   values.slice(hr + 1).forEach(function (row) {
     var name = str_(row[cols.name]).trim(); if (!name) return; var k = name;
     var o = map[k] || (map[k] = { name: name, pen: '', d1: [], d2: [], d3: [] }); if (order.indexOf(k) < 0) order.push(k);
     if (cols.pen >= 0 && row[cols.pen] && !o.pen) o.pen = str_(row[cols.pen]).trim();
-    if (cols.d1 >= 0 || cols.d2 >= 0) { if (cols.d1 >= 0) add(o.d1, row[cols.d1]); if (cols.d2 >= 0) add(o.d2, row[cols.d2]); if (cols.d3 >= 0) add(o.d3, row[cols.d3]); }
+    if (cols.d1 >= 0 || cols.d2 >= 0 || cols.d3 >= 0) { if (cols.d1 >= 0) add(o.d1, row[cols.d1]); if (cols.d2 >= 0) add(o.d2, row[cols.d2]); if (cols.d3 >= 0) add(o.d3, row[cols.d3]); }
     else if (cols.booth >= 0) {
-      var d = normHeader_(cols.day >= 0 ? row[cols.day] : ''), b = row[cols.booth];
-      if (!d || /兩|全|both|1.?2|六日/.test(d)) { add(o.d1, b); add(o.d2, b); }
-      else if (/2|二|日|sun/.test(d)) add(o.d2, b); else if (/3|三/.test(d)) add(o.d3, b); else add(o.d1, b);
+      var flag = dayFlags_(cols.day >= 0 ? row[cols.day] : '', days), b = row[cols.booth];
+      if (flag.all) { add(o.d1, b); if (days >= 2) add(o.d2, b); if (days >= 3 && flag.all3) add(o.d3, b); }
+      else { if (flag.d1) add(o.d1, b); if (flag.d2) add(o.d2, b); if (flag.d3) add(o.d3, b); }
     }
   });
   var list = order.map(function (k) { return map[k]; });
   var nat = function (s) { return str_(s).replace(/\d+/g, function (n) { return ('000000' + n).slice(-6); }); };
-  list.sort(function (a, b) { var x = nat(a.d1[0] || a.d2[0] || '~'), y = nat(b.d1[0] || b.d2[0] || '~'); return x < y ? -1 : x > y ? 1 : 0; });
-  return { cols: cols, headerRow: hr + 1, booths: list };
+  list.sort(function (a, b) { var x = nat(a.d1[0] || a.d2[0] || a.d3[0] || '~'), y = nat(b.d1[0] || b.d2[0] || b.d3[0] || '~'); return x < y ? -1 : x > y ? 1 : 0; });
+  return { cols: cols, headerRow: hr + 1, booths: list, days: days, inferred: inferred };
+}
+/** 三天場：整理表要有「第三天」欄。若範本在「第二天」後面剛好有空白欄，直接寫上標題（不移動其他欄，避免打亂公式）；否則在「第二天」後插入一欄。 */
+function ensureDay3Col_(sh, hdr, hm) {
+  if (hm[normHeader_('第三天')] !== undefined) return { hdr: hdr, hm: hm };
+  var d2 = hm[normHeader_('第二天')], start = d2 !== undefined ? d2 + 1 : 3;
+  if (start < hdr.length && !str_(hdr[start]).trim()) {
+    sh.getRange(1, start + 1).setValue('第三天');
+    hdr = hdr.slice(); hdr[start] = '第三天';
+    return { hdr: hdr, hm: headerMap_(hdr) };
+  }
+  var after = (d2 !== undefined ? d2 : 2) + 1;
+  sh.insertColumnsAfter(after, 1);
+  sh.getRange(1, after + 1).setValue('第三天');
+  hdr = sh.getRange(1, 1, 1, sh.getLastColumn()).getDisplayValues()[0];
+  return { hdr: hdr, hm: headerMap_(hdr) };
+}
+function boothNosJoin_(b) {
+  var s = (b.d1 || []).join(',') + ((b.d2 || []).length ? ' / ' + b.d2.join(',') : '');
+  if ((b.d3 || []).length) s += (s ? ' / ' : '') + b.d3.join(',');
+  return s;
 }
 /** 依既定格式建立新場次整理表。opts: {code, name, start, srcId, srcTab, templateId, prefill, thumbSheetUrl, dryRun} */
 function importEvent_(opts) {
   opts.code = str_(opts.code).trim().toUpperCase(); if (!/^[A-Z0-9_-]{2,16}$/.test(opts.code)) throw new Error('場次代碼只能用英文大寫、數字、- _（2–16 字）');
   opts.name = str_(opts.name).replace(/[\u0000-\u001F]/g, '').trim().slice(0, 80) || opts.code; opts.start = /^\d{4}-\d{2}-\d{2}$/.test(str_(opts.start)) ? opts.start : '';
   var src = SpreadsheetApp.openById(opts.srcId), srcSh = opts.srcTab ? src.getSheetByName(opts.srcTab) : src.getSheets()[0];
-  var parsed = parseBoothList_(srcSh.getDataRange().getDisplayValues()), booths = parsed.booths; if (!booths.length) throw new Error('名單沒有任何攤位');
+  var parsed = parseBoothList_(srcSh.getDataRange().getDisplayValues(), opts.days), booths = parsed.booths; if (!booths.length) throw new Error('名單沒有任何攤位');
+  var days = clampDays_(opts.days) || parsed.inferred || DEFAULT_EVENT_DAYS[opts.code] || parsed.days || 2;
   var db = readDb_(), byName = {};
   db.rows.forEach(function (r, i) { var k = normName_(r[db.nc]); if (k) (byName[k] = byName[k] || []).push(i); });
   var lg0 = readLog_(), logName = {};
   lg0.rows.forEach(function (r) { var k = normName_(r[lg0.C.name]); if (k) (logName[k] = logName[k] || {})[r[lg0.C.id]] = 1; });
   var tplFile = DriveApp.getFileById(opts.templateId), tplCode = (tplFile.getName().match(/^[A-Za-z]+\d+/) || [''])[0];
-  if (opts.dryRun) return { booths: booths.length, cols: parsed.cols, sample: booths.slice(0, 5), matched: booths.filter(function (b) { return byName[normName_(b.name)]; }).length };
+  if (opts.dryRun) return { booths: booths.length, cols: parsed.cols, days: days, sample: booths.slice(0, 5), matched: booths.filter(function (b) { return byName[normName_(b.name)]; }).length };
   var parents = tplFile.getParents(), folder = parents.hasNext() ? parents.next() : DriveApp.getRootFolder();
   var copy = tplFile.makeCopy(opts.code + ' 完整攤位整理', folder), f = SpreadsheetApp.openById(copy.getId());
   var sh = null; f.getSheets().forEach(function (s) { if (!sh && str_(s.getRange(1, 1).getDisplayValue()).trim() === '攤位名稱') sh = s; });
   if (!sh) throw new Error('範本中找不到「攤位名稱」分頁');
-  var lastCol = sh.getLastColumn(), hdr = sh.getRange(1, 1, 1, lastCol).getDisplayValues()[0], hm = headerMap_(hdr), n = booths.length;
+  var lastCol = sh.getLastColumn(), hdr = sh.getRange(1, 1, 1, lastCol).getDisplayValues()[0], hm = headerMap_(hdr);
+  if (days >= 3) { var d3c = ensureDay3Col_(sh, hdr, hm); hdr = d3c.hdr; hm = d3c.hm; lastCol = Math.max(lastCol, sh.getLastColumn()); }
+  var n = booths.length;
   var f2 = sh.getRange(2, 1, 1, lastCol).getFormulasR1C1()[0], perRow = [];
   for (var c = 0; c < lastCol; c++) if (f2[c]) perRow.push(c);
   var arrayCols = []; var f1 = sh.getRange(1, 1, 1, lastCol).getFormulas()[0]; for (var c1 = 0; c1 < lastCol; c1++) if (f1[c1]) arrayCols.push(c1);
@@ -1034,7 +1100,10 @@ function importEvent_(opts) {
   var prefilled = 0, logRows = [], lg = readLog_(), seq = nextLogSeq_(lg);
   booths.forEach(function (b) {
     var row = new Array(lastCol).fill(null);
-    row[0] = safeCell_(b.name); row[1] = safeCell_(b.pen); row[2] = safeCell_(b.d1.join(',')); row[3] = safeCell_(b.d2.join(','));
+    if (W('攤位名稱') !== undefined) row[W('攤位名稱')] = safeCell_(b.name); else row[0] = safeCell_(b.name);
+    if (W('筆名') !== undefined) row[W('筆名')] = safeCell_(b.pen); else row[1] = safeCell_(b.pen);
+    if (W('第一天') !== undefined) row[W('第一天')] = safeCell_(b.d1.join(',')); else row[2] = safeCell_(b.d1.join(','));
+    if (W('第二天') !== undefined) row[W('第二天')] = safeCell_(b.d2.join(',')); else if (days >= 2) row[3] = safeCell_(b.d2.join(','));
     if (W('第三天') !== undefined) row[W('第三天')] = safeCell_(b.d3.join(','));
     var hits = byName[normName_(b.name)] || [], ids = {}; hits.forEach(function (i) { ids[db.rows[i][db.idc]] = 1; });
     var id = Object.keys(ids).length === 1 ? Object.keys(ids)[0] : '';
@@ -1049,7 +1118,7 @@ function importEvent_(opts) {
     if (!id && !hits.length) { var li = Object.keys(logName[normName_(b.name)] || {}); if (li.length === 1) { id = li[0]; how = '匯入：同名（出展紀錄）'; } else how = li.length ? '匯入：同名多攤主，需確認' : '匯入：新攤主'; }
     if (!id) id = nextOwnerId_();
     // 寫進主試算表「場次出展紀錄」：每個字串都經過 safeCell_（攤名由攤主自取，可能以 = + - @ 開頭）
-    logRows.push(['E' + ('0000' + (seq++)).slice(-5), opts.code, opts.name, opts.start || '', b.name, b.d1.join(',') + (b.d2.length ? ' / ' + b.d2.join(',') : ''), id, how, id && hits.length ? 'single' : 'new', '', '主辦攤位名單匯入', '', '', ''].map(safeCell_));
+    logRows.push(['E' + ('0000' + (seq++)).slice(-5), opts.code, opts.name, opts.start || '', b.name, boothNosJoin_(b), id, how, id && hits.length ? 'single' : 'new', '', '主辦攤位名單匯入', '', '', ''].map(safeCell_));
   });
   // 只寫非公式欄：以連續區塊寫入，避免覆蓋 BYROW/MAP 等陣列公式
   var blocks = [], start = -1;
@@ -1063,20 +1132,23 @@ function importEvent_(opts) {
   ['印量調查區', '交流區', '攤位消失攤'].forEach(function (t) { var s = f.getSheetByName(t); if (s && s.getLastRow() > 1) s.getRange(2, 1, s.getLastRow() - 1, s.getLastColumn()).clearContent(); });
   if (logRows.length) lg.sheet.getRange(lg.sheet.getLastRow() + 1, 1, logRows.length, logRows[0].length).setValues(logRows);
   var list = activeEvents_().filter(function (e) { return e.code !== opts.code; });
-  list.push({ code: opts.code, name: opts.name, start: opts.start || '', sheetId: f.getId(), tab: sh.getName(), status: '整理中', created: now_() }); setActiveEvents_(list);
-  return { url: f.getUrl(), booths: n, prefilled: prefilled, newOwners: logRows.filter(function (r) { return r[7] === '匯入：新攤主'; }).length, cols: parsed.cols };
+  var evRec = { code: opts.code, name: opts.name, start: opts.start || '', sheetId: f.getId(), tab: sh.getName(), status: '整理中', created: now_(), days: days };
+  list.push(evRec); setActiveEvents_(list);
+  return { url: f.getUrl(), sheetId: f.getId(), booths: n, prefilled: prefilled, newOwners: logRows.filter(function (r) { return r[7] === '匯入：新攤主'; }).length, cols: parsed.cols, days: days };
 }
 function menuImport() {
-  var q = function (t, d) { var a = ui_().prompt('匯入新場次（1/5）'.replace('1', t[0]), t[1] + (d ? '\n預設：' + d : ''), ui_().ButtonSet.OK_CANCEL); if (a.getSelectedButton() !== ui_().Button.OK) throw new Error('已取消'); return a.getResponseText().trim() || d || ''; };
+  var q = function (t, d) { var a = ui_().prompt('匯入新場次（1/6）'.replace('1', t[0]), t[1] + (d ? '\n預設：' + d : ''), ui_().ButtonSet.OK_CANCEL); if (a.getSelectedButton() !== ui_().Button.OK) throw new Error('已取消'); return a.getResponseText().trim() || d || ''; };
   try {
     var code = q(['1', '場次代碼（例 FF48）'], ''), name = q(['2', '場次全名'], code), start = q(['3', '開場日期 YYYY-MM-DD'], '');
     var src = sheetIdFromUrl_(q(['4', '主辦方攤位名單的試算表網址（xlsx/csv 請先上傳到雲端硬碟並用 Google 試算表開啟）'], ''));
     var last = activeEvents_().slice(-1)[0], tpl = sheetIdFromUrl_(q(['5', '範本整理表網址（沿用其格式）'], last ? 'https://docs.google.com/spreadsheets/d/' + last.sheetId : ''));
+    var days = clampDays_(q(['6', '場次天數（1、2 或 3；三天場如 FF48 請填 3）'], DEFAULT_EVENT_DAYS[String(code).toUpperCase()] ? String(DEFAULT_EVENT_DAYS[String(code).toUpperCase()]) : '2')) || 2;
     if (!code || !src || !tpl) throw new Error('資料不完整');
-    var dry = importEvent_({ code: code, name: name, start: start, srcId: src, templateId: tpl, prefill: true, dryRun: true });
-    var ok = ui_().alert('確認匯入', '讀到 ' + dry.booths + ' 個攤位，其中 ' + dry.matched + ' 個在主資料庫有同名資料（會預先帶入 SNS）。\n前 5 筆：' + dry.sample.map(function (b) { return b.name + '(' + b.d1.join(',') + '/' + b.d2.join(',') + ')'; }).join('、') + '\n\n將複製範本建立「' + code + ' 完整攤位整理」，並登記為整理中場次。繼續？', ui_().ButtonSet.YES_NO);
+    var dry = importEvent_({ code: code, name: name, start: start, srcId: src, templateId: tpl, prefill: true, dryRun: true, days: days });
+    var samp = function (b) { return b.name + '(' + [b.d1.join(','), b.d2.join(','), days >= 3 ? (b.d3 || []).join(',') : null].filter(function (x, i) { return i < 2 || x; }).join('/') + ')'; };
+    var ok = ui_().alert('確認匯入', '讀到 ' + dry.booths + ' 個攤位（' + days + ' 天場），其中 ' + dry.matched + ' 個在主資料庫有同名資料（會預先帶入 SNS）。\n前 5 筆：' + dry.sample.map(samp).join('、') + '\n\n將複製範本建立「' + code + ' 完整攤位整理」，並登記為整理中場次。繼續？', ui_().ButtonSet.YES_NO);
     if (ok !== ui_().Button.YES) return;
-    var r = importEvent_({ code: code, name: name, start: start, srcId: src, templateId: tpl, prefill: true });
+    var r = importEvent_({ code: code, name: name, start: start, srcId: src, templateId: tpl, prefill: true, days: days });
     ui_().alert('完成：' + r.booths + ' 攤（預先帶入 ' + r.prefilled + '，新攤主 ' + r.newOwners + '）\n' + r.url + '\n\n請檢查：①操作手冊文字 ②整理進度分頁的 IMPORTRANGE 來源 ③是否有縮圖欄的縮圖試算表網址。');
   } catch (e) { if (String(e.message) !== '已取消') ui_().alert('匯入失敗：' + e.message); }
 }
@@ -1240,7 +1312,7 @@ function adminApi_(a, body, lock) {
     if (READ[a]) return { ok: true, data: READ[a](ctx, body) };
     lock.waitLock(25000);
     var WRITE = { 'admin.decide': adminDecide_, 'admin.revert': adminRevert_, 'admin.ownerEdit': adminOwnerEdit_, 'admin.eventEdit': adminEventEdit_, 'admin.relationDecide': adminRelationDecide_, 'admin.splitApply': adminSplitApply_, 'admin.splitReject': adminSplitReject_,
-      'admin.suspend': adminSuspend_, 'admin.setNameVis': adminSetNameVis_, 'admin.mode': adminMode_, 'admin.eventAdd': adminEventAdd_, 'admin.eventRemove': adminEventRemove_, 'admin.importPreview': adminImport_, 'admin.importCreate': adminImport_,
+      'admin.suspend': adminSuspend_, 'admin.setNameVis': adminSetNameVis_, 'admin.mode': adminMode_, 'admin.eventAdd': adminEventAdd_, 'admin.eventRemove': adminEventRemove_, 'admin.eventSetDays': adminEventSetDays_, 'admin.importPreview': adminImport_, 'admin.importCreate': adminImport_,
       'admin.mergeEvent': adminMergeEvent_, 'admin.adminRemove': adminRemove_, 'admin.adminLabel': adminSetLabel_ };
     if (WRITE[a]) return { ok: true, data: WRITE[a](ctx, body, a) };
     return { ok: false, error: 'unknown admin action' };
@@ -1610,8 +1682,8 @@ function adminEvents_(ctx, b) {
   rowsFromFirst_(sheet_(SH.EDIT), 19, 13, function (s0) { return OPEN_ST.indexOf(s0) >= 0; }).rows.forEach(function (r) { if (OPEN_ST.indexOf(r[12]) >= 0) pend[r[4]] = (pend[r[4]] || 0) + 1; });
   return { mode: fillMode_(), active: activeEvents_().map(function (e) {
     var o = publicEvent_(e); o.url = 'https://docs.google.com/spreadsheets/d/' + e.sheetId + '/edit'; o.tab = e.tab || '';
-    try { var E = evRawC_(e, fresh); o.fileName = E.fileName || ''; var cnt = {}; E.rows.forEach(function (r) { var k = str_(r[0]).trim(); if (k) cnt[k] = (cnt[k] || 0) + 1; });
-      o.booths = Object.keys(cnt).length; o.dups = Object.keys(cnt).filter(function (k) { return cnt[k] > 1; }).slice(0, 20); } catch (x) { o.error = x.message; }
+    try { var E = evRawC_(e, fresh); o.fileName = E.fileName || ''; o.days = eventDaysOf_(e, E); var cnt = {}; E.rows.forEach(function (r) { var k = str_(r[0]).trim(); if (k) cnt[k] = (cnt[k] || 0) + 1; });
+      o.booths = Object.keys(cnt).length; o.dups = Object.keys(cnt).filter(function (k) { return cnt[k] > 1; }).slice(0, 20); } catch (x) { o.error = x.message; o.days = eventDaysOf_(e); }
     o.mapped = lg.rows.filter(function (r) { return r[C.ev] === e.code && r[C.id]; }).length; o.pending = pend[e.code] || 0; return o; }) };
 }
 /** 網站上新增場次／匯入時可用的雲端硬碟資料夾：Script Property ALLOWED_FOLDER_IDS（逗號分隔），未設定＝目前整理中場次整理表所在資料夾。 */
@@ -1633,16 +1705,25 @@ function adminEventAdd_(ctx, b) {
   assertDriveScope_(ctx, [sid]);
   var ev = { code: code, name: str_(b.name).slice(0, 80) || code, start: /^\d{4}-\d{2}-\d{2}$/.test(str_(b.start)) ? b.start : '', sheetId: sid, tab: str_(b.tab), status: '整理中' };
   var E = readEvent_(ev); if (str_(E.hdr[0]).trim() !== '攤位名稱') throw new Error('整理表第 1 列 A 欄必須是「攤位名稱」');
+  ev.days = clampDays_(b.days) || eventDaysOf_(ev, E);
   var list = activeEvents_().filter(function (e) { return e.code !== code; }); list.push(ev); setActiveEvents_(list);
-  alog_(ctx.uid, '新增整理中場次', code, '', '', ev.name + '｜' + sid, 'ACTIVE_EVENTS', '', '', ''); return { ok: true, booths: E.rows.length };
+  alog_(ctx.uid, '新增整理中場次', code, '', '', ev.name + '｜' + sid + '｜' + ev.days + '天', 'ACTIVE_EVENTS', '', '', ''); return { ok: true, booths: E.rows.length, days: ev.days };
 }
 function adminEventRemove_(ctx, b) { var code = str_(b.code); setActiveEvents_(activeEvents_().filter(function (e) { return e.code !== code; })); alog_(ctx.uid, '移除整理中場次', code, '', '', '', 'ACTIVE_EVENTS', '', '', '只移出清單，不刪任何檔案'); return { ok: true }; }
+function adminEventSetDays_(ctx, b) {
+  var code = str_(b.code).trim().toUpperCase(), days = clampDays_(b.days); if (!days) throw new Error('天數請選 1、2 或 3');
+  var ev = findEvent_(code); if (!ev) throw new Error('非整理中場次：' + code);
+  var old = ev.days || '';
+  var list = activeEvents_().map(function (e) { if (e.code === code) { e = { code: e.code, name: e.name, start: e.start, sheetId: e.sheetId, tab: e.tab, status: e.status, created: e.created, days: days }; } return e; });
+  setActiveEvents_(list); alog_(ctx.uid, '設定場次天數', code, 'days', str_(old), String(days), 'ACTIVE_EVENTS', '', '', '');
+  return { ok: true, code: code, days: days };
+}
 function adminImport_(ctx, b, a) {
   var dry = a === 'admin.importPreview'; if (!dry) needFresh_(ctx, '匯入新場次');
   var src = sheetIdFromUrl_(b.srcUrl), tpl = b.templateCode ? (findEvent_(b.templateCode) || {}).sheetId : sheetIdFromUrl_(b.templateUrl);
   if (!src || !tpl) throw new Error('請提供主辦名單與範本整理表');
   assertDriveScope_(ctx, [src, tpl]);
-  var r = importEvent_({ code: str_(b.code).trim().toUpperCase(), name: str_(b.name), start: str_(b.start), srcId: src, templateId: tpl, prefill: b.prefill !== false, dryRun: dry });
+  var r = importEvent_({ code: str_(b.code).trim().toUpperCase(), name: str_(b.name), start: str_(b.start), srcId: src, templateId: tpl, prefill: b.prefill !== false, dryRun: dry, days: clampDays_(b.days) || undefined });
   if (!dry) alog_(ctx.uid, '匯入新場次', b.code, '', '', JSON.stringify({ booths: r.booths, matched: r.matched }), r.sheetId || '', '', '', '');
   return r;
 }
@@ -1678,6 +1759,11 @@ function selfTest_() {
   t('站長人數：' + admins_().length + (admins_().length >= 2 ? '（身分欄位需第二位站長確認）' : ''), admins_().length > 0);
   t('twitter.com 與 x.com 視為同一帳號', snsKey_('https://twitter.com/Abc') === snsKey_('https://x.com/abc'));
   t('販售資訊格式檢查（單品＋套組）', salesFormat_('💠新刊【畫冊】').ok && !salesFormat_('新刊 畫冊').ok && salesFormat_('💠套組1\n1. 商品A\n2. 商品B\n💠單品【x】').ok && !salesFormat_('💠套組1').ok);
+  try {
+    var p3 = parseBoothList_([['攤位編號', '社團名稱', '參加日期'], ['A01', '甲', '三天'], ['B02', '乙', '第三天'], ['C03', '丙', '兩天']], 3);
+    var a = p3.booths.filter(function (x) { return x.name === '甲'; })[0], be = p3.booths.filter(function (x) { return x.name === '乙'; })[0], c = p3.booths.filter(function (x) { return x.name === '丙'; })[0];
+    t('三天名單：全天進三欄、第三天只進第三天、兩天不含第三天', p3.days === 3 && a.d1.join() === 'A01' && a.d2.join() === 'A01' && a.d3.join() === 'A01' && be.d3.join() === 'B02' && !be.d1.length && c.d1.join() === 'C03' && c.d2.join() === 'C03' && !c.d3.length);
+  } catch (e) { t('三天名單解析：' + e.message, false); }
   t('縮網址被拒', !validateField_('IG', 'https://bit.ly/abc', '').ok); t('javascript: 被拒', !validateField_('官方網站', 'javascript:alert(1)', '').ok);
   t('IG 欄位只收 instagram', !validateField_('IG', 'https://evil.example/x', '').ok); t('追蹤參數移除', validateField_('IG', 'https://www.instagram.com/abc/?igsh=xyz', '').value === 'https://www.instagram.com/abc/');
   t('取代身分欄位＝敏感', !!validateField_('TWITTER (1)', 'https://x.com/b', 'https://x.com/a').sensitive); t('公式注入防護', safeCell_('=IMPORTXML("x")').charAt(0) === "'");

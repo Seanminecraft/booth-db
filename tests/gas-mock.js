@@ -31,6 +31,8 @@ class Sheet {
   getLastRow() { for (let i = this.data.length; i > 0; i--) if ((this.data[i - 1] || []).some(v => v !== '' && v !== null && v !== undefined)) return i; return 0; }
   getLastColumn() { return Math.max(0, ...this.data.map(r => { for (let j = r.length; j > 0; j--) if (r[j - 1] !== '' && r[j - 1] !== undefined) return j; return 0; })); }
   getMaxRows() { return this.maxRows; } insertRowsAfter(_, n) { this.maxRows += n; } deleteRows(r, n) { this.data.splice(r - 1, n); this.maxRows -= n; }
+  insertColumnsAfter(c, n) { n = n || 1; this.data.forEach(row => { while (row.length < c) row.push(''); for (let i = 0; i < n; i++) row.splice(c, 0, ''); });
+    const nf = {}; Object.keys(this.formulas).forEach(k => { const m = String(k).match(/^(\d+):(\d+)$/); if (!m) { nf[k] = this.formulas[k]; return; } const col = +m[2]; nf[m[1] + ':' + (col > c ? col + n : col)] = this.formulas[k]; }); this.formulas = nf; }
   getDataRange() { return new Range(this, 1, 1, Math.max(1, this.getLastRow()), Math.max(1, this.getLastColumn())); }
   getRange(a, b, c, d) {
     if (typeof a === 'string') { const m = a.match(/^([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?$/); const c1 = colN(m[1]), r1 = +m[2], c2 = m[3] ? colN(m[3]) : c1, r2 = m[4] ? +m[4] : r1; return new Range(this, r1, c1, r2 - r1 + 1, c2 - c1 + 1); }

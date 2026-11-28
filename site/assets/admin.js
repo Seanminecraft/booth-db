@@ -162,7 +162,8 @@ window.viewAdmin = function (C, parts) {
       add(main, h('div', { class: 'grid', style: 'grid-template-columns:repeat(auto-fill,minmax(320px,1fr))' }, d.active.map(function (e) {
         return h('div', { class: 'card', style: 'margin:0' }, h('div', { class: 'qh' }, h('span', { class: 'tag act', text: e.code }), h('span', { class: 'nm', text: e.name }), h('span', { class: 'flag ok', text: e.status })),
           h('div', { class: 'kv', style: 'margin-top:10px' }, h('div', { text: '開場' }), h('div', { text: e.start || '—' }), h('div', { text: '整理表' }), h('div', null, h('a', { href: e.url, target: '_blank', rel: 'noopener noreferrer', text: e.fileName || e.url })), h('div', { text: '分頁' }), h('div', { text: e.tab || '（自動偵測）' }),
-            h('div', { text: '攤位數' }), h('div', { text: (e.booths || 0) + ' 攤（已對應攤主 ' + e.mapped + '）' }), h('div', { text: '待審核填寫' }), h('div', { text: e.pending + ' 欄' }), h('div', { text: '同名多列' }), h('div', { text: (e.dups || []).length ? e.dups.join('、') + '（不會自動寫入）' : '無' })),
+            h('div', { text: '攤位數' }), h('div', { text: (e.booths || 0) + ' 攤（已對應攤主 ' + e.mapped + '）' }), h('div', { text: '待審核填寫' }), h('div', { text: e.pending + ' 欄' }), h('div', { text: '同名多列' }), h('div', { text: (e.dups || []).length ? e.dups.join('、') + '（不會自動寫入）' : '無' }),
+            h('div', { text: '天數' }), h('div', null, [1, 2, 3].map(function (n) { return h('button', { class: 'pill sm' + ((e.days || 2) === n ? ' on' : ''), onclick: function () { if (n === (e.days || 2)) return; call({ action: 'admin.eventSetDays', code: e.code, days: n }).then(function () { C.toast('已設為 ' + n + ' 天'); C.route(); }).catch(function (x) { C.toast(x.message); }); }, text: n + ' 天' }); }))),
           e.error ? h('div', { class: 'note bad', text: e.error }) : null,
           h('div', { class: 'qb' }, h('a', { class: 'pill', href: '#/events/' + encodeURIComponent(e.code), text: '🛠 到場次頁直接修改' }),
             h('button', { class: 'pill', onclick: function () { var pol = confirm('衝突時以「場次整理表」為準？\n確定＝場次為準（與 PF45 相同）；取消＝保留主資料庫、衝突送審核') ? 'event_wins' : 'db_wins';
@@ -171,20 +172,26 @@ window.viewAdmin = function (C, parts) {
       })));
       var code = h('input', { class: 'in', placeholder: '代碼（例 FF48）' }), name = h('input', { class: 'in', placeholder: '名稱' }), start = h('input', { class: 'in', type: 'date' }), url = h('input', { class: 'in', placeholder: 'https://docs.google.com/spreadsheets/d/…' });
       var src = h('input', { class: 'in', placeholder: '主辦名單試算表網址' }), tpl = h('select', { class: 'in' }, d.active.map(function (e) { return h('option', { value: e.code, text: e.code + ' ' + (e.fileName || '') }); })), pv = h('div');
+      var daysSel = 2, daysTouched = false, daysBox = h('div', { class: 'acts', style: 'justify-content:flex-start;flex-wrap:wrap' });
+      function paintDays() { clear(daysBox); add(daysBox, [h('span', { class: 'muted', text: '場次天數' })].concat([1, 2, 3].map(function (n) { return h('button', { class: 'pill', type: 'button', 'data-days': String(n), onclick: function () { daysTouched = true; daysSel = n; paintDays(); }, text: n === 1 ? '1 天' : n === 2 ? '2 天（多數場次）' : '3 天（如 FF48）' }); })).map(function (el) { if (el.tagName === 'BUTTON' && el.getAttribute('data-days') === String(daysSel)) el.className = 'pill on'; return el; })); }
+      paintDays();
+      code.addEventListener('input', function () { if (!daysTouched && /^FF48$/i.test(code.value.trim())) { daysSel = 3; paintDays(); } });
       add(main, h('div', { class: 'card', style: 'margin-top:16px' }, h('h3', { text: '➕ 新增整理中場次' }),
         h('div', { class: 'note ' + (sum.role === 'owner' ? '' : 'warn'), text: sum.role === 'owner' ? '只有擁有者站長能新增／匯入；試算表必須在允許的雲端資料夾內（ALLOWED_FOLDER_IDS，未設定時＝整理中場次所在資料夾）。' : '⚠ 新增場次與匯入只有擁有者站長能用，你按了會被伺服器拒絕。' }),
-        h('div', { class: 'filters', style: 'grid-template-columns:1fr 2fr 1fr' }, code, name, start),
+        h('div', { class: 'filters', style: 'grid-template-columns:1fr 2fr 1fr' }, code, name, start), daysBox,
         h('div', { class: 'note' }, h('b', { text: 'A. 已經有整理表：' }), '貼上試算表網址直接登記（系統會檢查第 1 列 A 欄是「攤位名稱」）',
-          h('div', { class: 'filters', style: 'grid-template-columns:3fr 1fr' }, url, h('button', { class: 'btn ghost', onclick: function () { call({ action: 'admin.eventAdd', code: code.value, name: name.value, start: start.value, sheetUrl: url.value }).then(function (r) { C.toast('已登記（' + r.booths + ' 列）'); C.route(); }).catch(function (x) { C.toast(x.message); }); }, text: '檢查並登記' }))),
+          h('div', { class: 'filters', style: 'grid-template-columns:3fr 1fr' }, url, h('button', { class: 'btn ghost', onclick: function () { call({ action: 'admin.eventAdd', code: code.value, name: name.value, start: start.value, sheetUrl: url.value, days: daysSel }).then(function (r) { C.toast('已登記（' + r.booths + ' 列，' + (r.days || daysSel) + ' 天）'); C.route(); }).catch(function (x) { C.toast(x.message); }); }, text: '檢查並登記' }))),
         h('div', { class: 'note' }, h('b', { text: 'B. 匯入主辦攤位名單，自動建立整理表：' }),
           h('label', { class: 'fl', text: '主辦名單（Google 試算表網址；xlsx/csv 先上傳雲端並用試算表開啟）' }), src, h('label', { class: 'fl', text: '沿用格式的範本整理表' }), tpl,
+          h('p', { class: 'muted', style: 'margin:8px 0 0', text: '請先選上面的場次天數。三天場會讀「第三天」欄，或把「參加日期」為三天／第三天的攤位號寫進第三天。' }),
           h('p', { class: 'acts' }, h('button', { class: 'btn ghost', onclick: function () { imp(true); }, text: '🔍 預覽（不寫入）' }))), pv));
       function imp(dry) {
         clear(pv); add(pv, h('div', { class: 'spin', text: '處理中…' }));
-        call({ action: dry ? 'admin.importPreview' : 'admin.importCreate', code: code.value, name: name.value, start: start.value, srcUrl: src.value, templateCode: tpl.value }).then(function (r) {
+        call({ action: dry ? 'admin.importPreview' : 'admin.importCreate', code: code.value, name: name.value, start: start.value, srcUrl: src.value, templateCode: tpl.value, days: daysSel }).then(function (r) {
+          var nd = r.days || daysSel, heads = ['攤位名稱', '第一天']; if (nd >= 2) heads.push('第二天'); if (nd >= 3) heads.push('第三天');
           clear(pv); add(pv, h('div', { class: 'card', style: 'margin:0;background:var(--bg)' }, h('h3', { text: dry ? '預覽結果（尚未寫入）' : '✅ 已建立並登記' }),
-            h('div', { class: 'kv' }, h('div', { text: '讀到攤位' }), h('div', { text: r.booths + ' 攤（同名已合併）' }), h('div', { text: '主資料庫同名' }), h('div', { text: r.matched + ' 攤（會預先帶入 SNS）' }), r.sheetId ? h('div', { text: '新整理表' }) : null, r.sheetId ? h('div', { text: r.sheetId }) : null),
-            r.sample ? h('table', { class: 't', style: 'margin-top:8px' }, h('thead', null, h('tr', null, ['攤位名稱', '第一天', '第二天'].map(function (x) { return h('th', { text: x }); }))), h('tbody', null, r.sample.map(function (b) { return h('tr', null, h('td', { text: b.name }), h('td', { text: (b.d1 || []).join(',') }), h('td', { text: (b.d2 || []).join(',') })); }))) : null,
+            h('div', { class: 'kv' }, h('div', { text: '讀到攤位' }), h('div', { text: r.booths + ' 攤（同名已合併）' }), h('div', { text: '場次天數' }), h('div', { text: nd + ' 天' }), h('div', { text: '主資料庫同名' }), h('div', { text: r.matched + ' 攤（會預先帶入 SNS）' }), r.sheetId ? h('div', { text: '新整理表' }) : null, r.sheetId ? h('div', { text: r.sheetId }) : null),
+            r.sample ? h('table', { class: 't', style: 'margin-top:8px' }, h('thead', null, h('tr', null, heads.map(function (x) { return h('th', { text: x }); }))), h('tbody', null, r.sample.map(function (b) { var cells = [h('td', { text: b.name }), h('td', { text: (b.d1 || []).join(',') })]; if (nd >= 2) cells.push(h('td', { text: (b.d2 || []).join(',') })); if (nd >= 3) cells.push(h('td', { text: (b.d3 || []).join(',') })); return h('tr', null, cells); }))) : null,
             dry ? h('p', { class: 'acts' }, h('button', { class: 'btn', onclick: function () { imp(false); }, text: '✅ 建立整理表並登記' })) : null));
         }).catch(function (x) { clear(pv); add(pv, h('div', { class: 'note bad', text: x.message })); });
       }

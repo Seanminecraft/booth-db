@@ -32,8 +32,10 @@ const G = vm.createContext(env); vm.runInContext(fs.readFileSync(path.join(__dir
 G.setActiveEvents_([{ code: 'FFK19', name: 'Fancy Frontier 開拓動漫祭 高雄場 19', start: '2026-12-05', sheetId: FFK, tab: '攤位整理表 請在此填寫資訊', status: '整理中' }]);
 // 第二個整理中場次：用匯入功能從模擬主辦名單建立 FF48
 const lg = load('fixture_log.json'), ff47 = lg.filter(r => r[1] === 'FF47').slice(0, 40);
-env.addFile('DEV_ORG_FF48', 'FF48 名單', [['工作表1', [['攤位編號', '社團名稱', '參加日期']].concat(ff47.map((r, i) => [String.fromCharCode(65 + (i % 6)) + String(i + 1).padStart(2, '0'), r[4], i % 3 ? '兩天' : '第一天']))]]);
-G.importEvent_({ code: 'FF48', name: 'Fancy Frontier 開拓動漫祭 48', start: '2027-02-06', srcId: 'DEV_ORG_FF48', templateId: FFK, prefill: true });
+const dayOf = i => (['第一天', '第二天', '第三天', '兩天', '三天'])[i % 5];
+env.addFile('DEV_ORG_FF48', 'FF48 名單', [['工作表1', [['攤位編號', '社團名稱', '參加日期']].concat(ff47.map((r, i) => [String.fromCharCode(65 + (i % 6)) + String(i + 1).padStart(2, '0'), r[4], dayOf(i)])).concat([['', '柚ASOBI', ''], ['Z88', '三日示例攤', '三天']])]]);
+G.importEvent_({ code: 'FF48', name: 'Fancy Frontier 開拓動漫祭 48', start: '2027-02-06', srcId: 'DEV_ORG_FF48', templateId: FFK, prefill: true, days: 3 });
+env.addFile('DEV_ORG_3DAY_PREVIEW_00001', '三天場名單', [['工作表1', [['攤位編號', '社團名稱', '參加日期'], ['A01', '三日全天', '三天'], ['B02', '只第三天', '第三天'], ['C03', '兩天攤', '兩天']]]]);
 // 開發用帳號 dev-owner-1：已核准管理 心桃魅夢（C00968）
 const uid = G.uidOf_('dev-owner-1');
 G.sheet_('認領申請').appendRow(['CLDEV', G.now_(), 'C00968', '心桃魅夢', uid, 'SNS 貼文', '', 'JP-DEV000', '開發資料', '核准', G.now_(), '', 'owner', G.now_()]);

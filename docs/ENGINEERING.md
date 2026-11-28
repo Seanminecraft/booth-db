@@ -61,7 +61,7 @@
 5. 套用：同檔案（新攤位資料庫、場次出展紀錄）在 onEdit 立即套用；跨檔案（場次整理表）由選單套用。
 
 ### 2.3 新場次匯入（📥 匯入新場次攤位名單…）
-1. 主辦方名單（xlsx/csv 先上傳雲端硬碟並以 Google 試算表開啟）。程式自動找標題列（攤位編號／社團名稱／參加日期／作者等關鍵字），同名攤位合併、依編號排序、分第一天／第二天。
+1. 主辦方名單（xlsx/csv 先上傳雲端硬碟並以 Google 試算表開啟）。程式自動找標題列（攤位編號／社團名稱／參加日期／作者等關鍵字），同名攤位合併、依編號排序、依場次天數（1／2／3，可在匯入時選擇）分到第一天／第二天／第三天。
 2. 先 dry-run 顯示攤位數、同名命中數、前 5 筆，確認後才建立。
 3. `DriveApp.makeCopy` 複製範本（預設為最近一個整理中場次的整理表，例如 FFK19），放在同一資料夾，命名「FF48 完整攤位整理」。
 4. 清空資料列但保留：第 1 列 M–P 的 `BYROW/MAP` 陣列公式、AR「是否有縮圖」每列公式（以 R1C1 重建到每一列）、所有格式與其他分頁。操作手冊分頁的場次代碼（例 FFK19 → FF48）會被取代。
@@ -98,7 +98,7 @@
 | C | 場次名稱 | |
 | D | 日期 | YYYY-MM-DD |
 | E | 當屆攤名 | |
-| F | 攤位號 | 「第一天 / 第二天」 |
+| F | 攤位號 | 「第一天 / 第二天」（三天場再加「 / 第三天」） |
 | G | 攤主ID | |
 | H | 對應方式 | 同名（主資料庫同名列）／僅場次紀錄（未入主資料庫）／關聯分析（SNS／筆名）／匯入：… |
 | I | 信心 | high／medium／single |
@@ -117,7 +117,7 @@
 申請ID、申請時間、類型（主資料／場次填寫／縮圖／關聯回報／場次併入）、攤主ID、目標（分頁或場次代碼）、目標鍵（攤名或紀錄ID）、欄位、舊值、新值、申請者代號、風險（0–100）、風險說明、**狀態**（待審核／核准／拒絕／已套用／復原／已復原／需人工，M 欄下拉）、審核時間、審核備註、套用位置（例 `新攤位資料庫!M2843`、`FFK19!K4`）、套用前值、套用時間、批次ID。
 
 ### 4.5 場次整理表（每場次一檔）
-第 1 列標題（攤位名稱、筆名、第一天、第二天、…、FB (1)…其他連結、預告、品書、預購/通販、縮圖[請備註]、是否有縮圖、試閱、Bot用）。
+第 1 列標題（攤位名稱、筆名、第一天、第二天、第三天（三天場；範本若無此欄，匯入時會補上）、…、FB (1)…其他連結、預告、品書、預購/通販、縮圖[請備註]、是否有縮圖、試閱、Bot用）。
 - 攤主可填：`EVENT_EDITABLE`（筆名、創作者類型、商品年齡分類、作品類型、二創參考作品、販售資訊、特殊標籤或備註、所有 SNS、預告、品書、預購/通販、賣場、縮圖[請備註]、試閱）。
 - 不可填：攤位名稱、第一天／第二天／第三天、有無…（公式）、資料信心度、是否有縮圖（公式）、Bot用、印量調查。
 - 列定位 `locateEventRow_`：攤名完全相符 → 正規化攤名相符 → 攤位號相符；若同名多列（例「神之熾火」）→ 拒絕自動寫入，交站長處理。
@@ -128,7 +128,7 @@
 | `HMAC_SECRET` | ✔ | 選單「🔑 初始化設定」自動產生 64 字元隨機值。**更換會讓所有既有 session 與申請者代號失效**（等於所有攤主需重新認領）。 |
 | `OAUTH_CLIENT_ID` | ✔ | Google OAuth 用戶端 ID（網頁應用程式）。伺服器用來比對 ID token 的 `aud`。 |
 | `EVENT_FILL_MODE` | | `queue`（預設）／`live`。選單可切換。 |
-| `ACTIVE_EVENTS` | | 整理中場次 JSON：`[{code,name,start,sheetId,tab,status}]`。選單維護。 |
+| `ACTIVE_EVENTS` | | 整理中場次 JSON：`[{code,name,start,sheetId,tab,status,days}]`。`days` 為 1／2／3（未設時：有第三天資料或已知三天場如 FF48→3，沒有第二天欄→1，其餘 2）。選單或站長後台維護。 |
 | `SAFE_BROWSING_API_KEY` | | 未設定時略過，審核畫面顯示「Safe Browsing 未檢查」。 |
 | `ALERT_EMAIL` | | 通知信箱；未設定時寄給指令碼擁有者。 |
 | `SITE_ORIGIN` | | 通知信中的網站連結。 |
@@ -146,7 +146,7 @@
 | `meta` | | `version, v, active[], fillMode, clientId` |
 | `index` | | `data: {v, built, events{code:[name,date]}, active[], owners[[id,name,variants,type,events,thumb,platforms,dbRows,handles]], fields}` |
 | `owner` | `id=C\d{5,}` | `data: {id, dbRows[{row,fields}], history[{ev,evName,date,name,booth,how,conf,thumb,thumbHidden}], recentEdits[]}` |
-| `event` | `code` | `data: {code,name,start,mode,booths[{row,name,day1,day2,id,fields,thumb}]}`（只有整理中場次） |
+| `event` | `code` | `data: {code,name,start,mode,days,booths[{row,name,day1,day2,day3,id,fields,thumb}]}`（只有整理中場次） |
 
 ### POST（除 `login` 外都需要 `session`）
 | action | body | 說明 |

@@ -198,7 +198,7 @@ ok('名單解析（合併同名、依編號排序、日別）', dry.booths === 4
 const imp = G.importEvent_({ code: 'FF48', name: 'Fancy Frontier 48', start: '2027-02-06', srcId: 'ORG_FF48', templateId: FFK, prefill: true });
 const nf = Object.values(env.files).find(f => f.name === 'FF48 完整攤位整理');
 const ns = nf.getSheetByName('攤位整理表 請在此填寫資訊');
-ok('建立 FF48 整理表（沿用範本格式）', !!ns && JSON.stringify(ns.data[0]) === JSON.stringify(ffk[0]), imp.booths + ' 攤，預先帶入 ' + imp.prefilled + '，新攤主 ' + imp.newOwners);
+ok('建立 FF48 整理表（沿用範本格式，三天場補上第三天欄）', !!ns && ns.data[0].indexOf('第三天') >= 0 && ffk[0].filter(Boolean).every(h => ns.data[0].indexOf(h) >= 0), imp.booths + ' 攤，預先帶入 ' + imp.prefilled + '，新攤主 ' + imp.newOwners + '，第三天@' + (ns && ns.data[0].indexOf('第三天')));
 ok('陣列公式欄保留、每列公式重建', ns.formulas['1:13'] && ns.formulas['2:44'] && ns.formulas['5:44'] && !ns.formulas['6:44']);
 ok('資料列＝名單攤位數（舊資料已清除）', ns.getLastRow() === 5 && ns.data[1][0] === '魷魚祁聯盟' && ns.data[1][2] === 'A01,A03');
 ok('預先帶入主資料庫 SNS', imp.prefilled >= 1 && ns.data.slice(1).some(r => r.slice(18, 39).some(Boolean)));
@@ -207,7 +207,8 @@ ok('分頁名稱／操作手冊代碼更新', !!nf.getSheetByName('FF48 攤位�
 ok('登記為整理中場次', G.activeEvents_().some(e => e.code === 'FF48' && e.sheetId === nf.id));
 const ff48log = sheet(DB_ID, '場次出展紀錄').data.filter(r => r[1] === 'FF48');
 ok('寫入場次出展紀錄（沿用既有攤主ID）', ff48log.length === 4 && ff48log.find(r => r[4] === '魷魚祁聯盟')[6] === pick[0].id && ff48log.find(r => r[4] === '心桃魅夢')[6] === 'C00968', ff48log.map(r => r[4] + '→' + r[6] + '（' + r[7] + '）').join('、'));
-ok('網站可讀到 FF48', get({ action: 'event', code: 'FF48' }).data.booths.length === 4);
+const ev48 = get({ action: 'event', code: 'FF48' }).data;
+ok('網站可讀到 FF48（3 天）', ev48.booths.length === 4 && ev48.days === 3 && ev48.booths[0].day3 === '', JSON.stringify({ days: ev48.days, n: ev48.booths.length, d3: ev48.booths.map(b => b.day3) }));
 
 // ===== 10. 場次併入主資料庫 =====
 const before = sheet(DB_ID, '新攤位資料庫').getLastRow();
@@ -656,7 +657,7 @@ ok('任何工作表都沒有 email／姓名／sub', !all.includes('someone@examp
   ok('[p7] 站長寫入也擋非選項值、整理表不變', bad7.ok === false && evS.data[ti - 1][cA] === '一般, R18', bad7.error);
   // -- 後台數字：admin.counts --
   const C1 = A({ action: 'admin.counts', session: AD.session }), SU = A({ action: 'admin.summary', session: AD.session });
-  ok('[p7] admin.counts：回傳各分頁數量、與 summary 一致', C1.ok && JSON.stringify(C1.data.counts) === JSON.stringify(SU.data.counts) && C1.data.total === C1.data.counts.queue + C1.data.counts.relations && C1.data.version === '2026-11-28-p8', JSON.stringify(C1.data || C1.error));
+  ok('[p7] admin.counts：回傳各分頁數量、與 summary 一致', C1.ok && JSON.stringify(C1.data.counts) === JSON.stringify(SU.data.counts) && C1.data.total === C1.data.counts.queue + C1.data.counts.relations && C1.data.version === '2026-11-28-p9', JSON.stringify(C1.data || C1.error));
   const NO7 = login('plain-user-p7');
   ok('[p7] admin.counts：非站長被拒、偽造 session 被拒', /沒有站長權限/.test(A({ action: 'admin.counts', session: NO7.session }).error) && A({ action: 'admin.counts', session: AD.session.slice(0, -2) + 'xx' }).ok === false);
   let allOk = true; for (let i = 0; i < 350; i++) if (!A({ action: 'admin.counts', session: AD.session }).ok) { allOk = false; break; }
@@ -785,6 +786,36 @@ ok('任何工作表都沒有 email／姓名／sub', !all.includes('someone@examp
   const ov1 = get({ action: 'relations' }).data.unrelated.filter(p => p[0] === 'C00001' || p[1] === 'C00001' || rc.data.created.some(c => c.id === p[0]));
   ok('[p8] 真實案例：三位兩兩記為無關（3 組）', ov1.length >= 3, JSON.stringify(ov1));
   ok('[p8] 自我檢查全部通過（含拆分）', G.selfTest_().every(l => l.startsWith('✅')));
+}
+
+// ===== p9. 場次天數（1／2／3 天）=====
+{
+  const p2 = G.parseBoothList_([['攤位編號', '社團名稱', '參加日期'], ['A01', '雙天攤', '兩天'], ['B02', '只第一天', '第一天']]);
+  ok('[p9] 兩天名單預設 days=2，「兩天」只進第一、第二天', p2.days === 2 && p2.inferred === 0 && p2.booths[0].d1.join() === 'A01' && p2.booths[0].d2.join() === 'A01' && p2.booths[0].d3.length === 0);
+
+  const org3 = [['攤位編號', '社團名稱', '參加日期'], ['A01', '三日全天', '三天'], ['B02', '只第三天', '第三天'], ['C03', '只第二天', '第二天'], ['A01', '三日全天', '三天']];
+  env.addFile('ORG_T3DAY', '三天名單', [['工作表1', org3]]);
+  const dry3 = G.importEvent_({ code: 'T3DAY', name: '三日測試場', start: '2027-06-01', srcId: 'ORG_T3DAY', templateId: FFK, prefill: false, dryRun: true, days: 3 });
+  ok('[p9] 三天預覽：天數 3、全天進三欄、第三天只進第三天', dry3.days === 3 && dry3.booths === 3 && dry3.sample[0].name === '三日全天' && dry3.sample[0].d1.join() === 'A01' && dry3.sample[0].d3.join() === 'A01' && dry3.sample.find(b => b.name === '只第三天').d3.join() === 'B02' && dry3.sample.find(b => b.name === '只第三天').d1.length === 0, JSON.stringify(dry3.sample.map(b => [b.name, b.d1, b.d2, b.d3])));
+  const imp3 = G.importEvent_({ code: 'T3DAY', name: '三日測試場', start: '2027-06-01', srcId: 'ORG_T3DAY', templateId: FFK, prefill: false, days: 3 });
+  const f3 = Object.values(env.files).find(f => f.name === 'T3DAY 完整攤位整理');
+  const s3 = f3.getSheetByName('攤位整理表 請在此填寫資訊'), h3 = s3.data[0], c3 = h3.indexOf('第三天'), c1 = h3.indexOf('第一天'), c2 = h3.indexOf('第二天');
+  const rowAll = s3.data.slice(1).find(r => r[0] === '三日全天'), rowD3 = s3.data.slice(1).find(r => r[0] === '只第三天');
+  ok('[p9] 三天匯入：整理表有第三天欄並寫入攤位號', imp3.days === 3 && c3 >= 0 && rowAll[c1] === 'A01' && rowAll[c2] === 'A01' && rowAll[c3] === 'A01' && rowD3[c3] === 'B02' && !rowD3[c1], '第三天@' + c3 + ' ' + JSON.stringify(rowAll && rowAll.slice(0, 6)));
+  const ev3 = get({ action: 'event', code: 'T3DAY' }).data;
+  ok('[p9] 網站場次資料含 days=3 與 day3', ev3.days === 3 && ev3.booths.length === 3 && ev3.booths.find(b => b.name === '三日全天').day3 === 'A01' && ev3.booths.find(b => b.name === '只第三天').day3 === 'B02' && ev3.booths.find(b => b.name === '只第三天').day1 === '');
+  const evK = get({ action: 'event', code: 'FFK19' }).data;
+  ok('[p9] 既有兩天場仍顯示 2 天、不出現空的第三天列在 days 裡', evK.days === 2 && evK.booths.length > 0 && evK.booths[0].day1 !== undefined, 'days=' + evK.days);
+  // 1 天場：沒有第二天欄時，不可把旁邊的「創作者類型」當成第二天
+  const oneHdr = ['攤位名稱', '筆名', '第一天', '創作者類型', '販售資訊'];
+  env.addFile('ONE_DAY_SHEET', '一日場整理', [['攤位整理表 請在此填寫資訊', [oneHdr, ['一日攤', '', 'A01', '繪師', '']]]]);
+  const ev1 = { code: 'ONEDAY', name: '一日場', start: '2027-07-01', sheetId: 'ONE_DAY_SHEET', tab: '攤位整理表 請在此填寫資訊', status: '整理中' };
+  G.setActiveEvents_(G.activeEvents_().filter(e => e.code !== 'ONEDAY').concat([ev1]));
+  const ev1d = get({ action: 'event', code: 'ONEDAY' }).data;
+  ok('[p9] 一天場依標題讀取：days=1，第二天不會誤讀成創作者類型', ev1d.days === 1 && ev1d.booths[0].day1 === 'A01' && ev1d.booths[0].day2 === '' && ev1d.booths[0].fields['創作者類型'] === '繪師', JSON.stringify(ev1d.booths[0]));
+  const log3 = sheet(DB_ID, '場次出展紀錄').data.filter(r => r[1] === 'T3DAY');
+  ok('[p9] 出展紀錄攤位號含第三天', log3.find(r => r[4] === '三日全天')[5] === 'A01 / A01 / A01' && log3.find(r => r[4] === '只第三天')[5] === 'B02', JSON.stringify(log3.map(r => r[4] + '=' + r[5])));
+  ok('[p9] 自我檢查含三天名單解析', G.selfTest_().every(l => l.startsWith('✅')), G.selfTest_().filter(l => !l.startsWith('✅')).join(' '));
 }
 ok('自我檢查全部通過', G.selfTest_().every(l => l.startsWith('✅')), G.selfTest_().filter(l => !l.startsWith('✅')).join(' '));
 console.log(results.join('\n')); console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
