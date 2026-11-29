@@ -127,10 +127,32 @@ window.viewAdmin = function (C, parts) {
       });
       q.batches.forEach(function (b) {
         var max = Math.max.apply(null, b.items.map(function (x) { return x.risk; })), second = b.items.some(function (x) { return x.status === '待第二位確認'; });
-        add(main, h('div', { class: 'qi ' + (second ? 'mid' : riskCls(max)) },
-          h('div', { class: 'qh' }, h('span', { class: 'tag ' + (b.type === '場次填寫' ? 'ev' : ''), text: b.type }), b.ownerId ? h('a', { class: 'nm', href: '#/o/' + b.ownerId, text: b.ownerName }) : h('span', { class: 'nm', text: b.key }),
-            h('span', { class: 'muted', text: (b.ownerId || '') + '・' + b.target + (b.key ? '／' + b.key : '') + '・' + b.who + '・' + b.at }), riskTag(max), second ? h('span', { class: 'flag warn', text: '🔐 待第二位站長確認' }) : null),
-          h('table', { class: 't diff', style: 'margin-top:8px' }, h('thead', null, h('tr', null, ['', '欄位', '目前', '修改為（連結預覽）', '檢查'].map(function (x) { return h('th', { text: x }); }))),
+        var isCs = b.type === '寄攤' || b.type === '寄攤取消';
+        var cs = (b.items[0] && b.items[0].consign) || {};
+        var csOld = (b.items[0] && b.items[0].consignOld) || {};
+        var csBody = isCs ? h('div', { style: 'margin-top:8px' },
+          h('div', { class: 'preview-box' }, (function () {
+            var days = cs.days || {}, keys = Object.keys(days), lines = [];
+            keys.forEach(function (k) {
+              var lab = k === '1' ? '第一天' : k === '2' ? '第二天' : k === '3' ? '第三天' : k;
+              var oldV = (cs.cells && cs.cells[k]) || csOld[k] || '—';
+              var neu = b.type === '寄攤取消' ? '(只清 [寄])' : ((cs.append ? '' : '') + (days[k] ? days[k] + ' [寄]' : ''));
+              if (b.type !== '寄攤取消' && oldV && oldV !== '—' && String(oldV).indexOf('[寄]') < 0) neu = oldV + '、' + days[k] + ' [寄]';
+              lines.push(lab + '：' + (oldV || '（空白）') + ' → ' + neu);
+            });
+            if (cs.append) lines.push('本場尚無自己的攤，核准後加在列表最下面（能帶的資料都會帶上）。');
+            return lines.join('\n');
+          })()),
+          (cs.proof && (cs.proof.host || cs.proof.link || cs.proof.note)) ? h('div', { class: 'kv', style: 'margin-top:8px' },
+            cs.proof.host ? h('div', { text: '接待攤' }) : null, cs.proof.host ? h('div', { text: cs.proof.host }) : null,
+            cs.proof.link ? h('div', { text: '證明連結' }) : null, cs.proof.link ? h('div', null, val(cs.proof.link)) : null,
+            cs.proof.note ? h('div', { text: '說明' }) : null, cs.proof.note ? h('div', { text: cs.proof.note }) : null) : null
+        ) : null;
+        add(main, h('div', { class: 'qi ' + (second ? 'mid' : (isCs ? 'lo' : riskCls(max))) },
+          h('div', { class: 'qh' }, h('span', { class: 'tag ' + (b.type === '場次填寫' || isCs ? 'ev' : ''), text: b.type }), b.ownerId ? h('a', { class: 'nm', href: '#/o/' + b.ownerId, text: b.ownerName }) : h('span', { class: 'nm', text: b.key }),
+            h('span', { class: 'muted', text: (b.ownerId || '') + '・' + b.target + (b.key ? '／' + b.key : '') + '・' + b.who + '・' + b.at }), isCs ? null : riskTag(max), second ? h('span', { class: 'flag warn', text: '🔐 待第二位站長確認' }) : null),
+          csBody,
+          isCs ? h('div') : h('table', { class: 't diff', style: 'margin-top:8px' }, h('thead', null, h('tr', null, ['', '欄位', '目前', '修改為（連結預覽）', '檢查'].map(function (x) { return h('th', { text: x }); }))),
             h('tbody', null, b.items.map(function (it) {
               var acts;
               if (it.status === '待第二位確認') acts = [h('div', { class: 'muted', text: '一審：' + it.firstBy }),

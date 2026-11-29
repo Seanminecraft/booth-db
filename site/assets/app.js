@@ -63,7 +63,7 @@
     // text/plain 避免 CORS 預檢（Apps Script 不支援 OPTIONS）
     return fetch(API, { method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) })
       .then(function (r) { return r.json(); }).then(function (j) { if (!j.ok) { if (/session/i.test(j.error || '')) logout(true); throw new Error(j.error || 'error'); }
-        if (!/^(me|preview|login|checkThumb|admin\.(summary|home|counts|hiddenNames|splitPreview|queue|audit|events|relations|suspensions|pairStart)|ownerFull)$/.test(body.action)) OWNER_P = {}; // 寫入後清掉攤主頁快取
+        if (!/^(me|preview|login|checkThumb|consignHint|admin\.(summary|home|counts|hiddenNames|splitPreview|queue|audit|events|relations|suspensions|pairStart)|ownerFull)$/.test(body.action)) OWNER_P = {}; // 寫入後清掉攤主頁快取
         return j; });
   }
 
@@ -234,6 +234,7 @@
           h('div', null, h('div', { class: 'big', text: o[1] || id }), h('div', { class: 'meta' }, id, o[3] ? ' ・ ' + o[3] : '', ' ・ ', t('events_n', { n: (o[4] || []).length })),
             hidden && !o[5] ? h('div', { class: 'muted', text: '🖼 ' + t('thumb_hidden') }) : null),
           h('div', { class: 'acts' }, mine ? h('button', { class: 'btn', onclick: function () { editFlow(id); }, text: t('edit_mine') }) : pend ? h('button', { class: 'btn ghost', onclick: function () { claimFlow(id, o[1]); }, text: t('claim_pending') }) : h('button', { class: 'btn', onclick: function () { claimFlow(id, o[1]); }, text: t('is_me') }),
+            (mine || me.admin) ? h('button', { class: 'btn consign-btn', onclick: function () { consignFlow({ ownerId: id, ownerName: o[1] || id, admin: !!me.admin && !mine }); }, text: t('consign_btn') }) : null,
             h('button', { class: 'btn ghost', onclick: function () { reportFlow(id, d); }, text: t('report_wrong') }),
             me.admin ? h('button', { class: 'btn admx', onclick: function () { adminEditFlow(id); }, text: '🛠 站長直接編輯' }) : null,
             me.admin ? h('button', { class: 'btn admx', 'data-split': 1, onclick: function () { splitReview(id, null); }, text: '✂️ 站長直接拆分' }) : null)));
@@ -285,10 +286,22 @@
   /* ---------- 整理中場次 ---------- */
   function eventDays(d) { var n = +((d && d.days) || 0); return n === 1 || n === 2 || n === 3 ? n : 2; }
   function boothNoOf(b) { return (b && (b.day1 || b.day2 || b.day3)) || ''; }
+  function markJi(s) {
+    s = String(s == null || s === '' ? '—' : s);
+    var out = document.createDocumentFragment(), re = /\[寄\]/g, last = 0, m;
+    if (s.indexOf('[寄]') < 0) { out.appendChild(document.createTextNode(s)); return out; }
+    while ((m = re.exec(s))) { out.appendChild(document.createTextNode(s.slice(last, m.index))); out.appendChild(h('span', { class: 'mark-ji', text: '[寄]' })); last = m.index + 3; }
+    if (last < s.length) out.appendChild(document.createTextNode(s.slice(last)));
+    return out;
+  }
   function boothDaysLine(d, b) {
-    var n = eventDays(d), parts = [];
-    for (var i = 1; i <= n; i++) parts.push(t('day' + i) + ' ' + (b['day' + i] || '—'));
-    return parts.join(' ・ ');
+    var n = eventDays(d), wrap = document.createDocumentFragment(), i;
+    for (i = 1; i <= n; i++) {
+      if (i > 1) wrap.appendChild(document.createTextNode(' ・ '));
+      wrap.appendChild(document.createTextNode(t('day' + i) + ' '));
+      wrap.appendChild(markJi(b['day' + i] || '—'));
+    }
+    return wrap;
   }
   function viewEvents(code) {
     setNav('events'); loading();
@@ -302,7 +315,13 @@
       Promise.all([p, S.session ? refreshMe().catch(function () { return null; }) : null]).then(function (r) {
         var d = r[0], owned = (S.me && S.me.owned) || [], isAdm = !!(S.me && S.me.admin); clear(box);
         var input = h('input', { placeholder: t('ev_search'), autocomplete: 'off' }), list = h('div', { class: 'bt' });
-        add(box, h('section', { class: 'card' }, h('h3', null, d.name || code, h('small', { text: ' ' + (d.start || '') + ' ・ ' + t('ev_booths', { n: d.booths.length }) })),
+        var canCs = isAdm || (owned && owned.length);
+        add(box, h('section', { class: 'card' }, h('div', { style: 'display:flex;flex-wrap:wrap;gap:10px;align-items:flex-start;justify-content:space-between' },
+            h('h3', { style: 'margin:0' }, d.name || code, h('small', { text: ' ' + (d.start || '') + ' ・ ' + t('ev_booths', { n: d.booths.length }) })),
+            canCs ? h('div', { class: 'acts', style: 'margin:0' }, h('button', { class: 'btn consign-btn', type: 'button', onclick: function () {
+              var oid = isAdm ? '' : owned[0];
+              consignFlow({ eventCode: d.code, ownerId: oid, ownerName: oid && S.byId[oid] ? S.byId[oid][1] : '', admin: isAdm, eventDays: eventDays(d), booths: d.booths });
+            }, text: t('consign_btn') })) : null),
           h('div', { class: 'note ' + (d.mode === 'live' ? 'good' : 'warn'), text: d.mode === 'live' ? t('ev_mode_live') : t('ev_mode_queue') }),
           h('div', { class: 'search' }, h('span', { text: '🔍' }), input)));
         add(box, list);
@@ -699,6 +718,165 @@
       modal(t('edit_title') + '（' + id + '）', [h('div', { class: 'muted', style: 'text-align:right' }, helpQ('edit')), nameVisBox(id, !!d.namesHidden, true), isNew ? h('div', { class: 'note warn', text: t('edit_new_row_note') }) : null, h('label', { class: 'fl', text: t('edit_row') }), sel, holder]); build();
     }).catch(function (e) { toast(t('err') + '：' + e.message); });
   }
+
+  function consignFlow(opts) {
+    opts = opts || {};
+    var isAdm = !!opts.admin && !!(S.me && S.me.admin);
+    var acts = (S.meta && S.meta.active) || [];
+    if (!acts.length) { toast(t('ev_none')); return; }
+    var evSel = h('select', { class: 'in' }, acts.map(function (e) { return h('option', { value: e.code, text: (e.name || e.code) + (e.days === 3 ? '（3）' : e.days === 1 ? '（1）' : ''), selected: e.code === opts.eventCode }); }));
+    var ctx = h('div', { class: 'ctx' }), grid = h('div', { class: 'day-grid' }), pv = h('div', { class: 'preview-box' });
+    var hostIn = h('input', { class: 'in', maxlength: 80, placeholder: t('consign_host_ph') });
+    var linkIn = h('input', { class: 'in', inputmode: 'url', placeholder: 'https://' });
+    var noteIn = h('textarea', { class: 'in', maxlength: 500, placeholder: t('consign_note_ph') });
+    var hintT = {}, hintTimer, picked = { id: opts.ownerId || '', name: opts.ownerName || '' };
+    var pickBox = h('div'), searchIn = h('input', { class: 'in', placeholder: t('consign_search_ph'), autocomplete: 'off' });
+    var results = h('div');
+    function evOf() { var c = evSel.value, i; for (i = 0; i < acts.length; i++) if (acts[i].code === c) return acts[i]; return acts[0]; }
+    function nDays() { var e = evOf(); return eventDays({ days: e && e.days }); }
+    function existingBooth(code) {
+      var list = (S.events[code] && S.events[code].booths) || opts.booths || [];
+      var i, b, found = null;
+      for (i = 0; i < list.length; i++) if (picked.id && list[i].id === picked.id) { found = list[i]; break; }
+      if (found) return found;
+      for (i = 0; i < list.length; i++) if (picked.name && list[i].name === picked.name) return list[i];
+      return null;
+    }
+    function setHint(day, text) {
+      var el = grid.querySelector('[data-hint="' + day + '"]');
+      if (el) el.textContent = text || '';
+    }
+    function lookup(day, no) {
+      no = String(no || '').trim();
+      if (!no) { setHint(day, ''); return; }
+      var key = evSel.value + '|' + day + '|' + no;
+      if (hintT[key] !== undefined) { setHint(day, hintT[key]); return; }
+      apiPost({ action: 'consignHint', event: evSel.value, boothNo: no }).then(function (j) {
+        var ms = (j.data && j.data.matches) || [], msg = '';
+        if (!ms.length) msg = t('consign_hint_none');
+        else msg = ms.slice(0, 3).map(function (m) { return t(m.role === 'consign' ? 'consign_hint_consign' : 'consign_hint_own', { name: m.name, d: m.day }); }).join('；');
+        hintT[key] = msg; setHint(day, msg);
+      }).catch(function () { setHint(day, ''); });
+    }
+    function daysPayload() {
+      var out = {}, n = nDays();
+      grid.querySelectorAll('.day-row').forEach(function (row) {
+        var i = +row.getAttribute('data-day'); if (i < 1 || i > n) return;
+        var cb = row.querySelector('input[type=checkbox]'), inp = row.querySelector('input.in');
+        if (cb && cb.checked && inp && String(inp.value || '').trim()) out[String(i)] = String(inp.value).trim();
+      });
+      return out;
+    }
+    function updatePreview() {
+      var days = daysPayload(), n = nDays(), lines = [], i, key, ex = existingBooth(evSel.value), own;
+      for (i = 1; i <= n; i++) {
+        key = String(i);
+        if (!days[key]) continue;
+        own = ex ? String(ex['day' + i] || '').replace(/\s*\[寄\]\s*/g, '').replace(/、[^、]*$/, '').trim() : '';
+        // if current cell already has only consign, own should be empty — keep simple: show merge of own without old consign + new
+        if (ex && ex['day' + i] && String(ex['day' + i]).indexOf('[寄]') >= 0) {
+          var cell = String(ex['day' + i]), cut = cell.lastIndexOf('、');
+          own = cut >= 0 ? cell.slice(0, cut) : (cell.indexOf('[寄]') >= 0 ? '' : cell);
+        }
+        lines.push(t('day' + i) + '　');
+      }
+      var html = [];
+      Object.keys(days).forEach(function (k) {
+        var i = +k, exb = existingBooth(evSel.value), own2 = '';
+        if (exb && exb['day' + i]) {
+          var c = String(exb['day' + i]);
+          if (c.indexOf('[寄]') >= 0) { var u = c.lastIndexOf('、'); own2 = u >= 0 ? c.slice(0, u) : ''; }
+          else own2 = c;
+        }
+        html.push(t('day' + i) + '　<span class="ex">' + (own2 ? own2 + '、' : '') + days[k] + ' [寄]</span>');
+      });
+      pv.innerHTML = html.length ? html.join('<br>') : '<span class="muted">' + t('consign_need_day') + '</span>';
+    }
+    function renderDays() {
+      var n = nDays(), ex = existingBooth(evSel.value), i, html = '';
+      if (ex) {
+        var parts = [];
+        for (i = 1; i <= n; i++) if (ex['day' + i]) parts.push(t('day' + i) + ' ' + ex['day' + i]);
+        ctx.innerHTML = t('consign_have_booth', { s: parts.join('　') || '—' });
+      } else ctx.innerHTML = t('consign_no_booth');
+      clear(grid);
+      for (i = 1; i <= n; i++) {
+        (function (day) {
+          var cb = h('input', { type: 'checkbox' }), chip = h('label', { class: 'chip' }, cb, ' ' + t('day' + day));
+          var inp = h('input', { class: 'in', type: 'text', placeholder: 'A01', disabled: true });
+          var hint = h('div', { class: 'hint-line', 'data-hint': day });
+          var row = h('div', { class: 'day-row', 'data-day': day }, chip, h('div', null, inp, hint));
+          cb.addEventListener('change', function () { chip.classList.toggle('on', cb.checked); inp.disabled = !cb.checked; if (!cb.checked) { inp.value = ''; setHint(day, ''); } updatePreview(); });
+          inp.addEventListener('input', function () {
+            updatePreview();
+            clearTimeout(hintTimer);
+            hintTimer = setTimeout(function () { lookup(day, inp.value); }, 280);
+          });
+          add(grid, row);
+        })(i);
+      }
+      updatePreview();
+    }
+    function loadEventThen(fn) {
+      var code = evSel.value;
+      if (S.events[code]) { fn(); return; }
+      apiGet({ action: 'event', code: code }).then(function (d) { S.events[code] = d; fn(); }).catch(function () { fn(); });
+    }
+    evSel.addEventListener('change', function () { loadEventThen(renderDays); });
+    function pickOwner(id, name) {
+      picked.id = id; picked.name = name;
+      clear(pickBox);
+      add(pickBox, h('div', { class: 'picked' }, h('div', null, h('div', { class: 'nm', text: name || id }), h('div', { class: 'id', text: id }))));
+      loadEventThen(renderDays);
+    }
+    if (isAdm && !opts.ownerId) {
+      searchIn.addEventListener('input', function () {
+        var q = nk(searchIn.value), hits = [];
+        if (q && S.search) S.search.forEach(function (x) { if (x[1].indexOf(q) >= 0) hits.push(x[0]); });
+        clear(results);
+        hits.slice(0, 8).forEach(function (o) {
+          add(results, h('button', { class: 'btn ghost', type: 'button', style: 'margin:4px 4px 0 0', onclick: function () { pickOwner(o[0], o[1]); }, text: (o[1] || o[0]) + '　' + o[0] }));
+        });
+      });
+      add(pickBox, h('label', { class: 'fl', text: t('consign_pick_owner') }), searchIn, results);
+    } else if (picked.id) {
+      add(pickBox, h('div', { class: 'picked' }, h('div', null, h('div', { class: 'nm', text: picked.name || picked.id }), h('div', { class: 'id', text: picked.id }))));
+    }
+    var proof = isAdm ? h('div') : h('div', null,
+      h('label', { class: 'fl', text: t('consign_host') }), hostIn,
+      h('label', { class: 'fl', text: t('consign_link') }), linkIn,
+      h('label', { class: 'fl', text: t('consign_note') }), noteIn);
+    var body = [
+      h('div', { class: 'consign-form' },
+        h('p', { class: 'muted hint', text: isAdm ? t('consign_intro_admin') : t('consign_intro_owner') }),
+        h('label', { class: 'fl', text: t('consign_event') }), evSel, pickBox, ctx,
+        h('div', { class: 'muted', text: t('consign_days') }), grid,
+        h('label', { class: 'fl', text: t('consign_preview') }), pv, proof,
+        h('div', { class: 'form-actions' },
+          h('button', { class: 'btn ghost', type: 'button', onclick: closeModal, text: t('cancel') || '取消' }),
+          h('button', { class: 'btn consign-btn', type: 'button', onclick: submit, text: isAdm ? t('consign_submit_admin') : t('consign_submit') })
+        )
+      )
+    ];
+    function submit() {
+      if (!picked.id) { toast(t('consign_pick_owner')); return; }
+      var days = daysPayload();
+      if (!Object.keys(days).length) { toast(t('consign_need_day')); return; }
+      if (!isAdm && (!hostIn.value.trim() || (!linkIn.value.trim() && !noteIn.value.trim()))) { toast(t('consign_proof_need')); return; }
+      var req = isAdm
+        ? adminCall({ action: 'admin.consign', ownerId: picked.id, name: picked.name, event: evSel.value, days: days, proof: { host: hostIn.value, link: linkIn.value, note: noteIn.value } })
+        : apiPost({ action: 'consign', ownerId: picked.id, event: evSel.value, days: days, proof: { host: hostIn.value, link: linkIn.value, note: noteIn.value } });
+      req.then(function (j) {
+        delete S.events[evSel.value];
+        closeModal();
+        toast(isAdm ? t('consign_applied') : t('consign_queued'));
+        route();
+      }).catch(function (e) { toast(e.message); });
+    }
+    modal(t('consign_title'), body);
+    loadIndex().then(function () { loadEventThen(renderDays); });
+  }
+
   function fillFlow(d, b) {
     var thumbIn = h('input', { class: 'in', placeholder: 'https://drive.google.com/file/d/…/view' }), tres = h('span', { class: 'muted' });
     var thumbBox = h('div', { class: 'card', style: 'margin:12px 0 0;padding:12px' }, h('div', { class: 'k' }, t('thumb_title'), ' ', helpQ('thumb')), thumbIn,

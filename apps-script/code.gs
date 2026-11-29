@@ -22,7 +22,8 @@
  *   只在網站上審核的站長不要給試算表編輯權；試算表建議只分享給擁有者本人。
  *
  * 部署：部署 › 新增部署 › 類型「網頁應用程式」；執行身分「我」；存取權「所有人」。
- * 版本：2026-11-28 phase9（場次可設 1／2／3 天：攤位卡與匯入支援第三天；FF48 預設 3 天；攤位號改依欄位標題讀取。包含 phase8 全部內容）。
+ * 版本：2026-11-29 phase10（寄攤：攤主提出證明後經站長審核才寫入整理表，站長可直接寫入；格式「攤位號 [寄]」或「既有號、攤位號 [寄]」；取消只清 [寄]）。包含 phase9 全部內容）。
+ * 前一版：2026-11-28 phase9（場次可設 1／2／3 天：攤位卡與匯入支援第三天；FF48 預設 3 天；攤位號改依欄位標題讀取。包含 phase8 全部內容）。
  * 前一版：2026-11-28 phase8（回報關聯錯誤可「拆分攤主」：攤主回報、站長預覽核准或直接拆分、自動記錄為無關、可整批復原；包含 phase7 全部內容）。
  * 前一版：2026-11-28 phase7（站長後台提速＋待審核數量 adminCounts＋「使用過的攤名」可隱藏＋作品類型／年齡分級可複選）。
  * 前一版：2026-11-24 phase6（販售資訊可加「套組」：💠套組名稱＋1. 2. 編號商品）。
@@ -31,7 +32,7 @@
  */
 
 /* ============================== 常數 ============================== */
-var VERSION = '2026-11-28-p9';
+var VERSION = '2026-11-29-p10';
 var SH = {
   DB: '新攤位資料庫',
   LOG: '場次出展紀錄',
@@ -87,7 +88,7 @@ var KNOWN_DOMAINS = ['facebook.com', 'instagram.com', 'x.com', 'twitter.com', 'p
   'kadokado.com.tw', 'waterring.tw', 'cxc.today', 'nicovideo.jp', 'store.line.me', 'shop.line.me'];
 var SHORTENERS = ['bit.ly', 'tinyurl.com', 'reurl.cc', 't.co', 'goo.gl', 'is.gd', 'shorturl.at', 'lihi.cc', 'lihi1.com', 'lihi2.com',
   'pse.is', 'ppt.cc', 'rb.gy', 'cutt.ly', 'ow.ly', 'buff.ly', 'rebrand.ly', 'tiny.cc', 'shorturl.asia', 'l.facebook.com', 'l.instagram.com'];
-var LIMITS = { login: [20, 3600], claim: [3, 86400], claimcode: [60, 86400], edit: [20, 86400], eventfill: [30, 86400], thumb: [30, 3600], report: [10, 86400], namevis: [30, 86400] };
+var LIMITS = { login: [20, 3600], claim: [3, 86400], claimcode: [60, 86400], edit: [20, 86400], eventfill: [30, 86400], consign: [20, 86400], thumb: [30, 3600], report: [10, 86400], namevis: [30, 86400] };
 var CACHE_TTL = 21600; // 6 小時；任何經由 onEdit 的修改會換新版本號，網站立即讀到新資料
 var EVENT_CACHE_TTL = 300; // 場次整理表（在其他檔案）5 分鐘快取
 
@@ -112,6 +113,40 @@ function eventDaysOf_(ev, E) {
   }
   var def = ev ? DEFAULT_EVENT_DAYS[String(ev.code || '').toUpperCase()] : 0;
   return clampDays_(def) || 2;
+}
+
+/* ============================== 寄攤（p10）============================== */
+/** 標記固定為「一個半形空格 + [寄]」。同一天既有自己的攤再寄攤：既有號、寄攤號 [寄]（頓號為全形、）。 */
+var CONSIGN_TAG = ' [寄]';
+function dayHeader_(n) { return n === 1 ? '第一天' : n === 2 ? '第二天' : n === 3 ? '第三天' : ''; }
+function validConsignNo_(s) {
+  s = str_(s).trim().replace(/\s*\[寄\]\s*/g, '').replace(/\s+/g, '');
+  if (!s || s.length > 40) return '';
+  if (/^[=+\-@]/.test(s)) return '';
+  if (!/^[A-Za-z0-9\u3400-\u9FFF\uF900-\uFAFF,+\-]+$/.test(s)) return '';
+  return s;
+}
+function parseConsignCell_(cell) {
+  cell = str_(cell).trim();
+  if (!cell) return { own: '', consign: '' };
+  var m = cell.match(/^(?:(.*)、)?(\S+)\s*\[寄\]\s*$/);
+  if (m) return { own: str_(m[1]).trim(), consign: str_(m[2]).trim() };
+  return { own: cell, consign: '' };
+}
+function formatConsignCell_(own, consignNo) {
+  own = str_(own).trim();
+  consignNo = validConsignNo_(consignNo) || str_(consignNo).trim().replace(/\s*\[寄\]\s*/g, '').trim();
+  if (!consignNo) return own;
+  var marked = consignNo + CONSIGN_TAG;
+  return own ? (own + '、' + marked) : marked;
+}
+function clearConsignCell_(cell) { return parseConsignCell_(cell).own; }
+function mergeConsignIntoCell_(current, consignNo) { return formatConsignCell_(parseConsignCell_(current).own, consignNo); }
+function consignLogBooth_(cells, nDays) {
+  var parts = [], i;
+  for (i = 0; i < nDays; i++) parts.push(str_(cells[i]).trim());
+  while (parts.length && !parts[parts.length - 1]) parts.pop();
+  return parts.join(' / ');
 }
 
 /* ============================== 工具 ============================== */
@@ -563,6 +598,8 @@ function doPost(e) {
     if (a === 'claim') { rate_(uid, body.preview ? 'claimcode' : 'claim'); return json_({ ok: true, data: submitClaim_(uid, body) }); }
     if (a === 'edit') { rate_(uid, 'edit'); return json_({ ok: true, data: submitEdit_(uid, me, body) }); }
     if (a === 'eventfill') { rate_(uid, 'eventfill'); return json_({ ok: true, data: submitEventFill_(uid, me, body) }); }
+    if (a === 'consign') { rate_(uid, 'consign'); return json_({ ok: true, data: submitConsign_(uid, me, body) }); }
+    if (a === 'consignHint') { rate_(uid, 'thumb'); return json_({ ok: true, data: consignHint_(body) }); }
     if (a === 'report') { rate_(uid, 'report'); return json_({ ok: true, data: submitReport_(uid, body) }); }
     if (a === 'thumb') { rate_(uid, 'thumb'); return json_({ ok: true, data: submitThumb_(uid, me, body) }); }
     return json_({ ok: false, error: 'unknown action' });
@@ -723,6 +760,259 @@ function applyEventCell_(ev, booth, boothNo, field, value, expectOld) {
   CacheService.getScriptCache().remove('ev:' + ev.code + '@' + version_());
   return { ok: true, where: ev.code + '!' + colLetter_(ci) + loc.row, before: cur };
 }
+
+/* ---------- 寄攤：寫入整理表（核准後或站長直接寫） ---------- */
+function collectOwnerEventFields_(ownerId, name) {
+  var out = {}, db = readDbC_();
+  if (name) out['攤位名稱'] = str_(name).trim();
+  db.rows.forEach(function (r) {
+    if (r[db.idc] !== ownerId) return;
+    db.hdr.forEach(function (h, i) {
+      if (!h || h === DB_ID_HEADER) return;
+      var v = str_(r[i]).trim(); if (!v) return;
+      if (h === DB_NAME_HEADER) { if (!out['攤位名稱']) out['攤位名稱'] = v; return; }
+      if (EVENT_EDITABLE.indexOf(h) >= 0 || h === '筆名' || h === '創作者類型') { if (!out[h]) out[h] = v; }
+    });
+  });
+  return out;
+}
+function findOwnerEventLoc_(E, ev, ownerId, nameHint) {
+  var lg = readLogC_(), C = lg.C, names = [], seen = {};
+  lg.rows.forEach(function (r) {
+    if (r[C.ev] === ev.code && r[C.id] === ownerId && r[C.name]) {
+      var n = str_(r[C.name]).trim(); if (n && !seen[n]) { seen[n] = 1; names.push(n); }
+    }
+  });
+  if (nameHint && !seen[str_(nameHint).trim()]) names.push(str_(nameHint).trim());
+  var i, loc;
+  for (i = 0; i < names.length; i++) { loc = locateEventRow_(E, names[i], ''); if (!loc.error) return loc; }
+  return { error: names.length ? '整理表中找不到此攤位：' + names[0] : 'no-row' };
+}
+function readDaysMap_(raw, nDays, allowEmpty) {
+  var days = raw || {}, out = {}, i, no, key;
+  for (i = 1; i <= nDays; i++) {
+    key = String(i);
+    no = days[key] !== undefined ? days[key] : days[i];
+    if (no === undefined || no === null || str_(no).trim() === '') continue;
+    no = validConsignNo_(no);
+    if (!no) throw new Error(dayHeader_(i) + '的攤位號格式不正確');
+    out[key] = no;
+  }
+  if (!allowEmpty && !Object.keys(out).length) throw new Error('請至少勾選一天並填寫寄攤攤位號');
+  return out;
+}
+function proofNotes_(proof, extra) {
+  proof = proof || {};
+  var parts = extra ? extra.slice() : [];
+  if (str_(proof.host).trim()) parts.push('接待攤：' + str_(proof.host).trim().slice(0, 80));
+  if (str_(proof.link).trim()) parts.push('證明：' + str_(proof.link).trim().slice(0, 300));
+  if (str_(proof.note).trim()) parts.push('說明：' + str_(proof.note).trim().slice(0, 500));
+  return parts;
+}
+function validateProof_(proof, required) {
+  proof = proof || {};
+  var host = str_(proof.host).trim().slice(0, 80), link = str_(proof.link).trim().slice(0, 300), note = str_(proof.note).trim().slice(0, 500);
+  if (link) {
+    var vf = validateField_('其他連結', link, '');
+    if (!vf.ok) throw new Error('證明連結：' + vf.block);
+    link = vf.value;
+    var sb = safeBrowsing_([link]); if (sb.bad.length) throw new Error('證明連結被判定為危險網站，已拒絕');
+  }
+  if (required && (!host || (!link && !note))) throw new Error('請填接待攤名／攤主，並提供證明連結或說明');
+  return { host: host, link: link, note: note };
+}
+function snapshotDays_(E, loc, nDays) {
+  var out = {}, i, r = loc && loc.index >= 0 ? E.rows[loc.index] : null;
+  for (i = 1; i <= nDays; i++) out[String(i)] = r ? evCell_(E, r, dayHeader_(i)) : '';
+  return out;
+}
+function writeEventDay_(ev, E, loc, dayN, value) {
+  var ci = evCol_(E, dayHeader_(dayN)); if (ci < 0) return { ok: false, error: '整理表沒有「' + dayHeader_(dayN) + '」欄' };
+  var cur = str_(E.rows[loc.index][ci]);
+  E.sheet.getRange(loc.row, ci + 1).setValue(safeCell_(value));
+  E.rows[loc.index][ci] = value;
+  return { ok: true, where: ev.code + '!' + colLetter_(ci) + loc.row, before: cur };
+}
+function appendConsignRow_(E, ev, name, dayMap, fields, nDays) {
+  var row = E.hdr.map(function () { return ''; }), h, ci, i, key;
+  row[0] = safeCell_(name);
+  Object.keys(fields || {}).forEach(function (h0) {
+    h = h0; if (h === '攤位名稱') return;
+    var v = str_(fields[h]).trim(); if (!v) return;
+    ci = evCol_(E, h); if (ci >= 0) row[ci] = safeCell_(v);
+  });
+  for (i = 1; i <= nDays; i++) {
+    key = String(i);
+    if (!dayMap[key]) continue;
+    ci = evCol_(E, dayHeader_(i));
+    if (ci >= 0) row[ci] = safeCell_(formatConsignCell_('', dayMap[key]));
+  }
+  E.sheet.appendRow(row);
+  return E.sheet.getLastRow();
+}
+function upsertConsignLog_(ev, ownerId, name, boothLine) {
+  var lg = readLog_(), C = lg.C, hit = -1;
+  if (C.ev === undefined || C.id === undefined || C.booth === undefined) return;
+  lg.rows.forEach(function (r, i) { if (r[C.ev] === ev.code && r[C.id] === ownerId) hit = i; });
+  if (hit >= 0) { lg.sheet.getRange(hit + 2, C.booth + 1).setValue(safeCell_(boothLine)); return; }
+  var row = lg.hdr.map(function () { return ''; });
+  if (C.rid !== undefined) row[C.rid] = newId_('E');
+  row[C.ev] = ev.code;
+  if (C.evn !== undefined) row[C.evn] = ev.name || ev.code;
+  if (C.date !== undefined) row[C.date] = ev.start || '';
+  if (C.name !== undefined) row[C.name] = name;
+  row[C.booth] = safeCell_(boothLine);
+  row[C.id] = ownerId;
+  if (C.how !== undefined) row[C.how] = '寄攤';
+  if (C.conf !== undefined) row[C.conf] = 'medium';
+  if (C.src !== undefined) row[C.src] = '寄攤申請';
+  lg.sheet.appendRow(row);
+}
+function applyConsignPayload_(ev, payload, isCancel) {
+  var E = readEvent_(ev), nDays = eventDaysOf_(ev, E), name = str_(payload.name || '').trim();
+  var ownerId = str_(payload.ownerId), loc = findOwnerEventLoc_(E, ev, ownerId, name);
+  var i, key, cur, next, wheres = [], firstWhere = '', firstBefore = '', cells = [];
+  var appended = false, newRow;
+  if (loc.error) {
+    if (isCancel) return { ok: false, error: '整理表中找不到此攤位，無法取消寄攤' };
+    if (!name) return { ok: false, error: '找不到攤名，無法新增寄攤列' };
+    var fields = payload.fields && typeof payload.fields === 'object' ? payload.fields : collectOwnerEventFields_(ownerId, name);
+    if (!fields['攤位名稱']) fields['攤位名稱'] = name;
+    newRow = appendConsignRow_(E, ev, fields['攤位名稱'] || name, payload.days || {}, fields, nDays);
+    appended = true;
+    E = readEvent_(ev);
+    loc = { index: newRow - 2, row: newRow };
+    firstWhere = ev.code + '!A' + newRow;
+  } else {
+    for (i = 1; i <= nDays; i++) {
+      key = String(i);
+      if (isCancel) {
+        if (payload.days && Object.keys(payload.days).length && payload.days[key] === undefined) continue;
+        cur = evCell_(E, E.rows[loc.index], dayHeader_(i));
+        next = clearConsignCell_(cur);
+        if (next === cur) continue;
+      } else {
+        if (!(payload.days && payload.days[key])) continue;
+        cur = evCell_(E, E.rows[loc.index], dayHeader_(i));
+        next = mergeConsignIntoCell_(cur, payload.days[key]);
+        if (next === cur) continue;
+      }
+      var wr = writeEventDay_(ev, E, loc, i, next);
+      if (!wr.ok) return wr;
+      wheres.push(wr.where);
+      if (!firstWhere) { firstWhere = wr.where; firstBefore = wr.before; }
+    }
+  }
+  E = readEvent_(ev);
+  for (i = 1; i <= nDays; i++) cells.push(evCell_(E, E.rows[loc.index], dayHeader_(i)));
+  upsertConsignLog_(ev, ownerId, name || str_(E.rows[loc.index][0]), consignLogBooth_(cells, nDays));
+  try { CacheService.getScriptCache().remove('ev:' + ev.code + '@' + version_()); } catch (e) { }
+  bumpVersion_();
+  return { ok: true, where: firstWhere || (ev.code + '!A' + loc.row), before: firstBefore, appended: appended, cells: cells, row: loc.row };
+}
+function applyConsignEdit_(r, isCancel) {
+  var ev = findEvent_(str_(r.target)); if (!ev) return { ok: false, error: '場次已不在整理中清單' };
+  var payload;
+  try { payload = JSON.parse(isCancel ? (str_(r.val) || str_(r.old)) : str_(r.val)); } catch (e) { return { ok: false, error: '寄攤資料無法解析' }; }
+  if (!payload.ownerId) payload.ownerId = str_(r.owner);
+  if (!payload.name) payload.name = str_(r.key).split('｜')[0];
+  return applyConsignPayload_(ev, payload, isCancel);
+}
+function revertConsign_(n, r, crossFile) {
+  if (!crossFile) return { ok: false, error: '跨檔案，請用選單復原' };
+  var ev = findEvent_(str_(r.target)); if (!ev) { setEdit_(n, { status: '需人工', revNote: str_(r.revNote) + '｜場次已不在清單' }); return { ok: false, error: '場次已不在整理中清單' }; }
+  var oldP;
+  try { oldP = JSON.parse(str_(r.old) || '{}'); } catch (e) { oldP = {}; }
+  var E = readEvent_(ev), nDays = eventDaysOf_(ev, E), loc = findOwnerEventLoc_(E, ev, str_(r.owner), str_(r.key).split('｜')[0]);
+  if (loc.error) { setEdit_(n, { status: '需人工', revNote: str_(r.revNote) + '｜找不到列' }); return { ok: false, error: loc.error }; }
+  var snap = oldP.cells || oldP, i, key, cur, want, wr;
+  for (i = 1; i <= nDays; i++) {
+    key = String(i);
+    want = snap[key] !== undefined ? str_(snap[key]) : evCell_(E, E.rows[loc.index], dayHeader_(i));
+    cur = evCell_(E, E.rows[loc.index], dayHeader_(i));
+    if (cur === want) continue;
+    wr = writeEventDay_(ev, E, loc, i, want);
+    if (!wr.ok) { setEdit_(n, { status: '需人工', revNote: str_(r.revNote) + '｜' + wr.error }); return wr; }
+  }
+  setEdit_(n, { status: '已復原', revNote: str_(r.revNote) + '｜' + now_() + ' 已復原' }); bumpVersion_();
+  try { CacheService.getScriptCache().remove('ev:' + ev.code + '@' + version_()); } catch (e2) { }
+  return { ok: true };
+}
+function pendingConsign_(ownerId, code, isCancel) {
+  var typ = isCancel ? '寄攤取消' : '寄攤', found = false;
+  rowsFromFirst_(sheet_(SH.EDIT), 19, 13, function (s0) { return OPEN_ST.indexOf(s0) >= 0; }).rows.forEach(function (r) {
+    if (OPEN_ST.indexOf(r[12]) >= 0 && r[2] === typ && r[3] === ownerId && r[4] === code) found = true;
+  });
+  return found;
+}
+function ownerDisplayName_(ownerId) {
+  var idx = cached_('index', CACHE_TTL, buildIndex_), i;
+  for (i = 0; i < idx.owners.length; i++) if (idx.owners[i][0] === ownerId) return idx.owners[i][1] || ownerId;
+  var db = readDbC_();
+  for (i = 0; i < db.rows.length; i++) if (db.rows[i][db.idc] === ownerId) return str_(db.rows[i][db.nc]) || ownerId;
+  var lg = readLogC_(), C = lg.C, best = '';
+  lg.rows.forEach(function (r) { if (r[C.id] === ownerId && r[C.name]) best = r[C.name]; });
+  return best || ownerId;
+}
+function consignHint_(b) {
+  var code = str_(b.event), ev = findEvent_(code); if (!ev) throw new Error('此場次未開放填寫');
+  var no = validConsignNo_(b.boothNo || b.number || ''); if (!no) return { matches: [] };
+  var E = readEvent_(ev), nDays = eventDaysOf_(ev, E), matches = [], i, d, cell, p, parts, k;
+  for (i = 0; i < E.rows.length; i++) {
+    var name = str_(E.rows[i][0]).trim(); if (!name) continue;
+    for (d = 1; d <= nDays; d++) {
+      cell = evCell_(E, E.rows[i], dayHeader_(d)); if (!cell) continue;
+      p = parseConsignCell_(cell);
+      parts = p.own ? p.own.split(',') : [];
+      for (k = 0; k < parts.length; k++) if (validConsignNo_(parts[k]) === no) matches.push({ name: name, day: d, role: 'own' });
+      if (p.consign && validConsignNo_(p.consign) === no) matches.push({ name: name, day: d, role: 'consign' });
+    }
+  }
+  return { number: no, matches: matches };
+}
+function submitConsign_(uid, me, b) {
+  var id = str_(b.ownerId), code = str_(b.event), ev = findEvent_(code);
+  if (!ev) throw new Error('此場次未開放填寫');
+  if (me.owned.indexOf(id) < 0) throw new Error('尚未核准管理此攤主');
+  if (ownerSuspended_(id)) throw new Error('此攤主目前鎖定中，請聯絡站長');
+  var isCancel = !!b.cancel;
+  if (pendingConsign_(id, code, isCancel)) throw new Error(isCancel ? '你已有一筆本場取消寄攤申請待審核' : '你已有一筆本場寄攤申請待審核');
+  var E = readEvent_(ev), nDays = eventDaysOf_(ev, E), name = ownerDisplayName_(id);
+  var days = readDaysMap_(b.days, nDays, isCancel);
+  if (isCancel && !Object.keys(days).length) { var j; days = {}; for (j = 1; j <= nDays; j++) days[String(j)] = '1'; }
+  var loc = findOwnerEventLoc_(E, ev, id, name);
+  var haveRow = !loc.error;
+  if (isCancel && !haveRow) throw new Error('整理表中找不到此攤位，無法取消寄攤');
+  if (!isCancel) validateProof_(b.proof, true);
+  var oldCells = snapshotDays_(E, haveRow ? loc : null, nDays);
+  var payload = { ownerId: id, name: haveRow ? str_(E.rows[loc.index][0]).trim() : name, days: isCancel ? days : days, fields: haveRow ? {} : collectOwnerEventFields_(id, name), cells: oldCells, proof: isCancel ? {} : validateProof_(b.proof, true), append: !haveRow && !isCancel };
+  var typ = isCancel ? '寄攤取消' : '寄攤', batch = newId_('B');
+  var notes = proofNotes_(payload.proof, isCancel ? ['攤主申請取消寄攤'] : (payload.append ? ['本場尚無自己的攤，核准後加在列表最下面'] : ['本場已有攤位，核准後加寄攤天數']));
+  sheet_(SH.EDIT).appendRow([newId_('CS'), now_(), typ, id, code, safeCell_(payload.name), typ, safeCell_(JSON.stringify(oldCells)), safeCell_(JSON.stringify(payload)), uid, 0, notes.join('｜'), '待審核', '', '', '', '', '', batch]);
+  return { queued: 1, batch: batch, append: payload.append, cancel: isCancel };
+}
+function adminConsign_(ctx, b) {
+  var id = str_(b.ownerId); if (!/^C\d{5,}$/.test(id)) throw new Error('攤主ID 格式錯誤');
+  var code = str_(b.event), ev = findEvent_(code); if (!ev) throw new Error('此場次不在整理中清單');
+  if (ownerSuspended_(id)) throw new Error('此攤主目前鎖定中');
+  var isCancel = !!b.cancel;
+  var E = readEvent_(ev), nDays = eventDaysOf_(ev, E), name = str_(b.name).trim() || ownerDisplayName_(id);
+  var days = readDaysMap_(b.days, nDays, isCancel);
+  if (isCancel && !Object.keys(days).length) { var j; days = {}; for (j = 1; j <= nDays; j++) days[String(j)] = '1'; }
+  var loc = findOwnerEventLoc_(E, ev, id, name);
+  var haveRow = !loc.error;
+  if (isCancel && !haveRow) throw new Error('整理表中找不到此攤位，無法取消寄攤');
+  var oldCells = snapshotDays_(E, haveRow ? loc : null, nDays);
+  var payload = { ownerId: id, name: haveRow ? str_(E.rows[loc.index][0]).trim() : name, days: days, fields: haveRow ? {} : collectOwnerEventFields_(id, name), cells: oldCells, proof: validateProof_(b.proof || {}, false), append: !haveRow && !isCancel };
+  var typ = isCancel ? '寄攤取消' : '寄攤', batch = newId_('B'), sh = sheet_(SH.EDIT);
+  var notes = proofNotes_(payload.proof, ['站長直接' + (isCancel ? '取消寄攤' : '寫入')]).concat(payload.append ? ['本場尚無自己的攤，加在列表最下面'] : []);
+  var res = applyConsignPayload_(ev, payload, isCancel);
+  if (!res.ok) throw new Error(res.error || '寫入失敗');
+  sh.appendRow([newId_('AC'), now_(), typ, id, code, safeCell_(payload.name), typ, safeCell_(JSON.stringify(oldCells)), safeCell_(JSON.stringify(payload)), ctx.uid, 0, notes.join('｜'), '已套用', now_(), '站長直接修改 by 站長 ' + ctx.admin.label, res.where || '', safeCell_(JSON.stringify(oldCells)), now_(), batch]);
+  alog_(ctx.uid, isCancel ? '直接取消寄攤' : '直接新增寄攤', id + ' ' + payload.name, typ, JSON.stringify(oldCells), JSON.stringify(payload.days), res.where || '', batch, '', payload.append ? '新列加在最下面' : '');
+  return { applied: 1, queued: 0, waiting: 0, failed: [], append: res.appended, row: res.row, cells: res.cells, where: res.where, batch: batch };
+}
+
 function submitReport_(uid, b) {
   var a = str_(b.a); if (!/^C\d{5,}$/.test(a)) throw new Error('攤主ID 格式錯誤');
   if (b.kind === 'splitOwner') { // p8：回報「這個攤主其實是不同人」，附上分組（以攤名為單位）
@@ -788,6 +1078,7 @@ function applyRow_(n, crossFile) {
   else if (r.type === '場次填寫') { if (!crossFile) return { ok: false, error: '跨檔案，請用選單套用' };
     var ev = findEvent_(str_(r.target)); if (!ev) res = { ok: false, error: '場次已不在整理中清單' };
     else { var kb = str_(r.key).split('｜'); res = applyEventCell_(ev, kb[0], kb[1] || '', str_(r.field), str_(r.val), str_(r.old)); } }
+  else if (r.type === '寄攤' || r.type === '寄攤取消') { if (!crossFile) return { ok: false, error: '跨檔案，請用選單套用' }; res = applyConsignEdit_(r, r.type === '寄攤取消'); }
   else if (r.type === '關聯回報') res = { ok: true, where: '（人工處理）', before: '' };
   else res = { ok: false, error: '未知類型' };
   if (res.ok) { var upd = { status: '已套用', where: res.where, before: res.before, appliedAt: now_(), revAt: r.revAt || now_() }; if (res.created) upd.revNote = str_(r.revNote) + '｜' + res.created; setEdit_(n, upd); bumpVersion_(); }
@@ -819,6 +1110,7 @@ function applyLogThumb_(rid, fid, expectOld) {
 /** 復原一列「已套用」：只有目前值仍等於當初寫入的新值時才會還原，否則標示需人工。 */
 function revertRow_(n, crossFile) {
   var r = editRow_(n); if (r.status !== '已套用' && r.status !== '復原') return { ok: false, error: '此列不是已套用' };
+  if (r.type === '寄攤' || r.type === '寄攤取消') return revertConsign_(n, r, crossFile);
   var where = str_(r.where), m = where.match(/^(.+)!([A-Z]+)(\d+)$/); if (!m) { setEdit_(n, { status: '需人工', revNote: str_(r.revNote) + '｜無套用位置' }); return { ok: false }; }
   var tab = m[1], target;
   if (tab === SH.DB || tab === SH.LOG) target = sheet_(tab).getRange(m[2] + m[3]);
@@ -1311,7 +1603,7 @@ function adminApi_(a, body, lock) {
     var READ = { 'admin.home': adminHome_, 'admin.hiddenNames': adminHiddenNames_, 'admin.summary': adminSummary_, 'admin.queue': adminQueue_, 'admin.audit': adminAudit_, 'admin.events': adminEvents_, 'admin.relations': adminRelations_, 'admin.splitPreview': adminSplitPreview_, 'admin.suspensions': adminSuspensions_ };
     if (READ[a]) return { ok: true, data: READ[a](ctx, body) };
     lock.waitLock(25000);
-    var WRITE = { 'admin.decide': adminDecide_, 'admin.revert': adminRevert_, 'admin.ownerEdit': adminOwnerEdit_, 'admin.eventEdit': adminEventEdit_, 'admin.relationDecide': adminRelationDecide_, 'admin.splitApply': adminSplitApply_, 'admin.splitReject': adminSplitReject_,
+    var WRITE = { 'admin.decide': adminDecide_, 'admin.revert': adminRevert_, 'admin.ownerEdit': adminOwnerEdit_, 'admin.eventEdit': adminEventEdit_, 'admin.consign': adminConsign_, 'admin.relationDecide': adminRelationDecide_, 'admin.splitApply': adminSplitApply_, 'admin.splitReject': adminSplitReject_,
       'admin.suspend': adminSuspend_, 'admin.setNameVis': adminSetNameVis_, 'admin.mode': adminMode_, 'admin.eventAdd': adminEventAdd_, 'admin.eventRemove': adminEventRemove_, 'admin.eventSetDays': adminEventSetDays_, 'admin.importPreview': adminImport_, 'admin.importCreate': adminImport_,
       'admin.mergeEvent': adminMergeEvent_, 'admin.adminRemove': adminRemove_, 'admin.adminLabel': adminSetLabel_ };
     if (WRITE[a]) return { ok: true, data: WRITE[a](ctx, body, a) };
@@ -1398,8 +1690,10 @@ function adminQueue_(ctx, b) {
       if (/(^|\.)xn--/.test(host)) flags.push(['bad', '✗ 國際化網域（可能仿冒）']);
       flags.push(/Safe Browsing OK/.test(r[11]) ? ['ok', '✓ Safe Browsing OK'] : ['warn', 'Safe Browsing 未檢查']); });
     var first = firstApprover_(r[14]);
-    g.items.push({ id: r[0], row: EDR.off + i + 2, field: r[6], old: r[7], val: r[8], risk: +r[10] || 0, notes: str_(r[11]).split('｜').filter(Boolean), status: r[12], sensitive: /需二次驗證/.test(r[11]),
-      cell: cell, flags: flags, firstBy: first ? adminLabel_(first) : '', firstIsMe: first === ctx.uid, revNote: r[14] });
+    var item = { id: r[0], row: EDR.off + i + 2, field: r[6], old: r[7], val: r[8], risk: +r[10] || 0, notes: str_(r[11]).split('｜').filter(Boolean), status: r[12], sensitive: /需二次驗證/.test(r[11]),
+      cell: cell, flags: flags, firstBy: first ? adminLabel_(first) : '', firstIsMe: first === ctx.uid, revNote: r[14] };
+    if (r[2] === '寄攤' || r[2] === '寄攤取消') { try { item.consign = JSON.parse(r[8]); item.consignOld = JSON.parse(r[7]); } catch (e1) { } }
+    g.items.push(item);
   });
   var batches = order.map(function (k) { return B[k]; }).sort(function (x, y) { var mx = function (b) { return Math.max.apply(null, b.items.map(function (i) { return i.risk; })); }; return (y.items[0].status === '待第二位確認') - (x.items[0].status === '待第二位確認') || mx(y) - mx(x); });
   return { claims: claims, batches: batches, mode: fillMode_(), twoAdmin: admins_().length >= 2, role: ctx.admin.role, at: now_() };
@@ -1772,6 +2066,10 @@ function selfTest_() {
   try { var ow = ss_().getOwner(); t('試算表擁有者可辨識（站長配對需要）', !!(ow && ow.getEmail())); } catch (e) { t('試算表擁有者可辨識', false); }
   try { var ed = ss_().getEditors().length; t('試算表編輯者 ' + ed + ' 人' + (ed > 1 ? '（⚠ 編輯者可以讀取 HMAC_SECRET、改程式；只在網站審核的站長不要給編輯權）' : ''), true); } catch (e) { }
   t('Drive ID 擷取', driveId_('https://drive.google.com/file/d/1CIfg3f9rdhtmuVLoYaPfCk2gkbBRLy2f/view?usp=drive_link') === '1CIfg3f9rdhtmuVLoYaPfCk2gkbBRLy2f');
+  t('寄攤格式：只有寄攤', formatConsignCell_('', 'A01') === 'A01 [寄]');
+  t('寄攤格式：既有攤＋寄攤', formatConsignCell_('巳01,巳02', 'A01') === '巳01,巳02、A01 [寄]');
+  t('寄攤取消只清 [寄]', clearConsignCell_('巳01,巳02、A01 [寄]') === '巳01,巳02' && clearConsignCell_('A01 [寄]') === '' && clearConsignCell_('巳01,巳02') === '巳01,巳02');
+  t('寄攤第三天格式', formatConsignCell_('N38', 'A01') === 'N38、A01 [寄]');
   activeEvents_().forEach(function (ev) { try { var E = readEvent_(ev); t('整理中場次 ' + ev.code + '：' + E.rows.length + ' 列，可填欄位 ' + E.hdr.filter(function (h) { return h && !isLockedHeader_(h, false); }).length, true); } catch (e) { t('整理中場次 ' + ev.code + '：' + e.message, false); } });
   return out;
 }

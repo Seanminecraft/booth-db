@@ -657,7 +657,7 @@ ok('任何工作表都沒有 email／姓名／sub', !all.includes('someone@examp
   ok('[p7] 站長寫入也擋非選項值、整理表不變', bad7.ok === false && evS.data[ti - 1][cA] === '一般, R18', bad7.error);
   // -- 後台數字：admin.counts --
   const C1 = A({ action: 'admin.counts', session: AD.session }), SU = A({ action: 'admin.summary', session: AD.session });
-  ok('[p7] admin.counts：回傳各分頁數量、與 summary 一致', C1.ok && JSON.stringify(C1.data.counts) === JSON.stringify(SU.data.counts) && C1.data.total === C1.data.counts.queue + C1.data.counts.relations && C1.data.version === '2026-11-28-p9', JSON.stringify(C1.data || C1.error));
+  ok('[p7] admin.counts：回傳各分頁數量、與 summary 一致', C1.ok && JSON.stringify(C1.data.counts) === JSON.stringify(SU.data.counts) && C1.data.total === C1.data.counts.queue + C1.data.counts.relations && C1.data.version === '2026-11-29-p10', JSON.stringify(C1.data || C1.error));
   const NO7 = login('plain-user-p7');
   ok('[p7] admin.counts：非站長被拒、偽造 session 被拒', /沒有站長權限/.test(A({ action: 'admin.counts', session: NO7.session }).error) && A({ action: 'admin.counts', session: AD.session.slice(0, -2) + 'xx' }).ok === false);
   let allOk = true; for (let i = 0; i < 350; i++) if (!A({ action: 'admin.counts', session: AD.session }).ok) { allOk = false; break; }
@@ -817,5 +817,107 @@ ok('任何工作表都沒有 email／姓名／sub', !all.includes('someone@examp
   ok('[p9] 出展紀錄攤位號含第三天', log3.find(r => r[4] === '三日全天')[5] === 'A01 / A01 / A01' && log3.find(r => r[4] === '只第三天')[5] === 'B02', JSON.stringify(log3.map(r => r[4] + '=' + r[5])));
   ok('[p9] 自我檢查含三天名單解析', G.selfTest_().every(l => l.startsWith('✅')), G.selfTest_().filter(l => !l.startsWith('✅')).join(' '));
 }
+
+// ===== p10. 寄攤 =====
+(function () {
+  const login = sub => post({ action: 'login', idToken: 'fake:' + sub });
+  const A = b => post(b);
+  const AD = login('admin-one');
+  const Ow = login('p10-magician');
+  const Ow2 = login('p10-gapali');
+  const uid = G.uidOf_('p10-magician'), uid2 = G.uidOf_('p10-gapali');
+  sheet(DB_ID, '認領申請').appendRow(['CLp10a', G.now_(), 'C00095', '魔法燒酒', uid, 'SNS 貼文', '', 'JP-P10A', 'p10', '核准', G.now_(), '', 'owner', G.now_()]);
+  sheet(DB_ID, '認領申請').appendRow(['CLp10b', G.now_(), 'C02492', '加帕利天藍怪預警中心', uid2, 'SNS 貼文', '', 'JP-P10B', 'p10', '核准', G.now_(), '', 'owner', G.now_()]);
+  G.bumpVersion_();
+
+  ok('[p10] 版本字串', get({ action: 'meta' }).version === '2026-11-29-p10', get({ action: 'meta' }).version);
+  ok('[p10] 格式：只有寄攤', G.formatConsignCell_('', 'A01') === 'A01 [寄]');
+  ok('[p10] 格式：既有＋寄攤（頓號）', G.formatConsignCell_('巳01,巳02', 'A01') === '巳01,巳02、A01 [寄]');
+  ok('[p10] 格式：三天場同一天', G.formatConsignCell_('N38', 'A01') === 'N38、A01 [寄]');
+  ok('[p10] 取消只清 [寄]、不動自己的號', G.clearConsignCell_('巳01,巳02、A01 [寄]') === '巳01,巳02' && G.clearConsignCell_('A01 [寄]') === '' && G.clearConsignCell_('巳01,巳02') === '巳01,巳02');
+  ok('[p10] 解析儲存格', G.parseConsignCell_('巳01,巳02、A01 [寄]').own === '巳01,巳02' && G.parseConsignCell_('巳01,巳02、A01 [寄]').consign === 'A01' && G.parseConsignCell_('A01 [寄]').own === '' && G.parseConsignCell_('子05,子06').consign === '');
+  ok('[p10] 合併不覆蓋自己的號', G.mergeConsignIntoCell_('子05,子06', 'A01') === '子05,子06、A01 [寄]' && G.mergeConsignIntoCell_('子05,子06、B02 [寄]', 'A01') === '子05,子06、A01 [寄]');
+  ok('[p10] 非法攤位號被拒', G.validConsignNo_('=IMPORTXML') === '' && G.validConsignNo_('https://x.com') === '');
+
+  const evS = sheet(FFK, '攤位整理表 請在此填寫資訊');
+  const hdr = evS.data[0], c1 = hdr.indexOf('第一天'), c2 = hdr.indexOf('第二天');
+  const beforeRows = evS.getLastRow();
+  const magic = evS.data.find(r => r[0] === '魔法燒酒');
+  const d1before = magic[c1], d2before = magic[c2];
+  ok('[p10] 測試前魔法燒酒第一天為 巳01,巳02、第二天空白', d1before === '巳01,巳02' && !d2before, JSON.stringify([d1before, d2before]));
+
+  const noProof = A({ action: 'consign', session: Ow.session, ownerId: 'C00095', event: 'FFK19', days: { '2': 'A01' } });
+  ok('[p10] 攤主未附證明被拒', !noProof.ok, noProof.error);
+  const sub = A({ action: 'consign', session: Ow.session, ownerId: 'C00095', event: 'FFK19', days: { '2': 'A01' }, proof: { host: '梓芊', link: '', note: '已與接待攤談妥，第二天寄在 A01。' } });
+  ok('[p10] 攤主送出寄攤進入待審核', sub.ok && sub.data.queued === 1 && !sub.data.append, JSON.stringify(sub.data || sub.error));
+  const magicAfterSub = evS.data.find(r => r[0] === '魔法燒酒');
+  ok('[p10] 核准前不寫入整理表', magicAfterSub[c1] === d1before && magicAfterSub[c2] === d2before, JSON.stringify([magicAfterSub[c1], magicAfterSub[c2]]));
+  const hint = A({ action: 'consignHint', session: Ow.session, event: 'FFK19', boothNo: 'A01' });
+  ok('[p10] 撰寫時提示：A01 是既有攤的號', hint.ok && hint.data.matches.some(m => m.role === 'own' && /Chian|梓芊|artwork/i.test(m.name)), JSON.stringify(hint.data));
+
+  const q = A({ action: 'admin.queue', session: AD.session });
+  const batch = q.ok && q.data.batches.find(b => b.type === '寄攤' && b.ownerId === 'C00095');
+  ok('[p10] 站長佇列看得到寄攤申請與證明', !!(batch && batch.items[0] && batch.items[0].consign && batch.items[0].consign.proof && batch.items[0].consign.proof.host === '梓芊'), batch && JSON.stringify(batch.items && batch.items[0] && { notes: batch.items[0].notes, cs: batch.items[0].consign && batch.items[0].consign.proof }));
+  const dec = A({ action: 'admin.decide', session: AD.session, ids: [batch.items[0].id], decision: 'approve' });
+  ok('[p10] 站長核准寄攤', dec.ok && dec.data.done >= 1, JSON.stringify(dec.data || dec.error));
+  const magicAfter = evS.data.find(r => r[0] === '魔法燒酒');
+  ok('[p10] 核准後第二天寫成 A01 [寄]，第一天不變', magicAfter[c1] === '巳01,巳02' && magicAfter[c2] === 'A01 [寄]', JSON.stringify([magicAfter[c1], magicAfter[c2]]));
+
+  // 同一天既有攤＋寄攤：心桃 子05,子06 兩天都有
+  const OwM = login('p10-mion');
+  sheet(DB_ID, '認領申請').appendRow(['CLp10c', G.now_(), 'C00968', '心桃魅夢', G.uidOf_('p10-mion'), 'SNS 貼文', '', 'JP-P10C', 'p10', '核准', G.now_(), '', 'owner', G.now_()]);
+  const same = A({ action: 'admin.consign', session: AD.session, ownerId: 'C00968', event: 'FFK19', days: { '1': 'A01' } });
+  ok('[p10] 站長可直接寫入（不經佇列）', same.ok && same.data.applied === 1, JSON.stringify(same.data || same.error));
+  const mion = evS.data.find(r => r[0] === '心桃魅夢');
+  ok('[p10] 同一天格式為 既有號、A01 [寄]', mion[c1] === '子05,子06、A01 [寄]' && mion[c2] === '子05,子06', JSON.stringify([mion[c1], mion[c2]]));
+
+  const evAfterDirect = evS.getLastRow();
+  const addOnly = A({ action: 'admin.consign', session: AD.session, ownerId: 'C02492', name: '加帕利天藍怪預警中心', event: 'FFK19', days: { '1': '子01', '2': '子01' } });
+  ok('[p10] 僅寄攤加在最下面', addOnly.ok && evS.getLastRow() === evAfterDirect + 1 && evS.data[evS.getLastRow() - 1][0] === '加帕利天藍怪預警中心', JSON.stringify(addOnly.data || addOnly.error) + ' last=' + evS.data[evS.getLastRow() - 1][0]);
+  const gap = evS.data[evS.getLastRow() - 1];
+  ok('[p10] 僅寄攤兩天都標 [寄]、缺欄不寫 0', gap[c1] === '子01 [寄]' && gap[c2] === '子01 [寄]' && gap.every(v => v !== 0 && v !== '0'), JSON.stringify(gap.slice(0, 8)));
+  const evData = get({ action: 'event', code: 'FFK19' }).data;
+  const lastB = evData.booths[evData.booths.length - 1];
+  ok('[p10] 網站場次資料最下列是加帕利且帶 [寄]', lastB && lastB.name === '加帕利天藍怪預警中心' && lastB.day1 === '子01 [寄]' && lastB.day2 === '子01 [寄]', JSON.stringify(lastB));
+
+  const t3 = G.findEvent_('T3DAY');
+  ok('[p10] 三天場次仍在清單', !!t3, t3 && t3.sheetId);
+
+  // Direct unit-style write for 3-day cell via applyConsignPayload_ on T3DAY 三日全天:
+  if (t3) {
+    const payload = { ownerId: 'C99991', name: '三日全天', days: { '3': 'Z09' }, fields: {}, cells: {} };
+    // There is no C99991 row, but name 三日全天 exists — findOwnerEventLoc_ looks at log first (won't find), then nameHint 三日全天. Good.
+    const ap = G.applyConsignPayload_(t3, payload, false);
+    const s3 = env.files[t3.sheetId].getSheetByName('攤位整理表 請在此填寫資訊');
+    const h3 = s3.data[0], e1 = h3.indexOf('第一天'), e2 = h3.indexOf('第二天'), e3 = h3.indexOf('第三天');
+    const all = s3.data.find(r => r[0] === '三日全天');
+    ok('[p10] 三天場第三天加上寄攤、前兩天自己的號不動', ap.ok && all[e1] === 'A01' && all[e2] === 'A01' && all[e3] === 'A01、Z09 [寄]', JSON.stringify({ ap, cells: all && [all[e1], all[e2], all[e3]] }));
+    const cleared = G.clearConsignCell_(all[e3]);
+    ok('[p10] 三天場取消寄攤後第三天回到自己的號', cleared === 'A01');
+    // actually apply cancel
+    const can = G.applyConsignPayload_(t3, { ownerId: 'C99991', name: '三日全天', days: { '3': 'Z09' } }, true);
+    const all2 = s3.data.find(r => r[0] === '三日全天');
+    ok('[p10] 取消寫入後第三天只剩 A01', can.ok && all2[e3] === 'A01' && all2[e1] === 'A01', JSON.stringify(all2 && [all2[e1], all2[e2], all2[e3]]));
+  } else {
+    ok('[p10] 三天場第三天加上寄攤、前兩天自己的號不動', false, 'T3DAY missing');
+    ok('[p10] 三天場取消寄攤後第三天回到自己的號', false, 'T3DAY missing');
+    ok('[p10] 取消寫入後第三天只剩 A01', false, 'T3DAY missing');
+  }
+
+  // 取消已寫入的 FFK19 心桃第一天寄攤，只清 [寄]
+  const canM = A({ action: 'admin.consign', session: AD.session, ownerId: 'C00968', event: 'FFK19', days: { '1': 'A01' }, cancel: true });
+  const mion2 = evS.data.find(r => r[0] === '心桃魅夢');
+  ok('[p10] 站長取消寄攤後第一天回到 子05,子06，第二天不變', canM.ok && mion2[c1] === '子05,子06' && mion2[c2] === '子05,子06', JSON.stringify({ can: canM.data || canM.error, cells: [mion2[c1], mion2[c2]] }));
+
+  const alog = ss => (env.files[DB_ID].getSheetByName('站長操作紀錄') || { data: [] }).data;
+  const logRows = alog();
+  ok('[p10] 稽核紀錄有寄攤寫入', logRows.some(r => String(r[3] || '').indexOf('寄攤') >= 0), JSON.stringify(logRows.slice(-3)));
+
+  const evWeb = get({ action: 'event', code: 'FFK19' }).data;
+  const mWeb = evWeb.booths.find(b => b.name === '魔法燒酒');
+  ok('[p10] 網站攤位卡第二天為 A01 [寄]', mWeb && mWeb.day2 === 'A01 [寄]' && mWeb.day1 === '巳01,巳02', JSON.stringify(mWeb && { d1: mWeb.day1, d2: mWeb.day2 }));
+})();
+
+
 ok('自我檢查全部通過', G.selfTest_().every(l => l.startsWith('✅')), G.selfTest_().filter(l => !l.startsWith('✅')).join(' '));
 console.log(results.join('\n')); console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

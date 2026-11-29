@@ -36,7 +36,21 @@ window.I18N = {
     withdraw: '刪除我的登入紀錄', withdraw_confirm: '確定要清除你在本站的所有申請者代號嗎？已套用的資料修改不會被撤回。', withdraw_done: '已清除 {n} 格',
     report_title: '回報關聯錯誤', report_merge: '應該是同一位', report_split: '這位其實是不同人（拆開）', report_other: '另一位攤主ID', report_how: '你想回報什麼？', split_intro: '這一頁的攤名被歸在同一位攤主，但其實是不同人嗎？請把每個攤名放到它真正的主人那一組：同一個人放同一組，不同人放不同組。站長確認後會拆開。', split_group: '第 {n} 組', split_add: '＋ 新增一組', split_need: '至少要分成 2 組，每組至少有 1 個攤名。', split_few: '目前只看到 1 個攤名，沒辦法分組。（如果舊攤名被攤主隱藏，請由攤主本人或站長處理。）', split_note_ph: '怎麼確定的？例如：兩邊的 SNS 帳號不同（選填）', split_sent: '已送出。站長確認後就會拆開。', split_need_backend: '網站後端還沒更新，暫時不能用拆分回報。', split_pen: '筆名',
     err: '錯誤', ok: '完成', back: '← 返回', privacy_link: '隱私權政策', footer: '資料來源：攤位資料庫・各場次攤位整理・tw-doujin.info｜關聯為自動推估，攤主可登入更正，經審核後生效',
-    dev_login: '（開發用）假登入', copy: '複製', copied: '已複製', admin_note: '連結只會以純文字＋安全屬性顯示；縮網址、IP 網址、javascript: 等一律拒絕。'
+    consign_btn: '新增寄攤', consign_cancel_btn: '取消寄攤', consign_title: '新增寄攤',
+    consign_intro_owner: '登記你在哪個場次、哪幾天，把商品寄在別人的攤位販售。送出後需經站長審核，核准前不會寫入整理表。整理表上的攤位號會寫成「攤位號 [寄]」，例如 A01 [寄]。',
+    consign_intro_admin: '幫攤主登記寄攤。確認後會立即寫入整理表（記錄在站長操作紀錄，可復原）。格式為「攤位號 [寄]」，例如 A01 [寄]。',
+    consign_event: '場次', consign_days: '要寄攤的天數與攤位號', consign_preview: '寫入整理表的樣子',
+    consign_host: '接待攤名／攤主', consign_host_ph: '例：梓芊，或接待攤的攤名',
+    consign_link: '證明連結（選填）', consign_note: '說明', consign_note_ph: '例：已與接待攤談妥，第二天把商品寄在 A01。',
+    consign_proof_need: '請填接待攤名／攤主，並提供證明連結或說明',
+    consign_queued: '已送出，待站長審核後才會寫入整理表', consign_applied: '已寫入整理表',
+    consign_cancelled_q: '已送出取消申請，待站長審核', consign_cancelled: '已取消寄攤（自己的攤位號未改）',
+    consign_hint_own: '{name} 在本場的攤位（第{d}天）', consign_hint_consign: '{name} 已在此號寄攤（第{d}天）', consign_hint_none: '整理表上目前沒有這個攤位號',
+    consign_submit: '送出審核', consign_submit_admin: '確認寫入', consign_pick_owner: '要登記的攤主',
+    consign_no_booth: '你尚未在本場設攤。核准後會把你的資料加在整理列表最下面，每個攤位號後面都會標示 [寄]。',
+    consign_have_booth: '你在本場已有攤位：{s}。寄攤會加在對應天數，並標示 [寄]。',
+    consign_need_day: '請至少勾選一天並填寫攤位號', consign_search_ph: '搜尋攤主名稱或 ID',
+        dev_login: '（開發用）假登入', copy: '複製', copied: '已複製', admin_note: '連結只會以純文字＋安全屬性顯示；縮網址、IP 網址、javascript: 等一律拒絕。'
   },
   en: {
     langName: 'EN', ov_pairs: 'Show two-node pairs', ov_tap: 'Load the graph', ov_tap_hint: 'The graph has ~300 nodes; on phones it loads on tap to save data.', ov_sub_pairs: '{n} owners / circles, {e} relations (incl. {p} pairs) · double-click a node to open the owner', redirected: '{a} was merged into {b} — redirected', sales_hint: 'Single item: one per row (💠Category【Details】). Bundle: a name plus numbered items (💠Bundle name, 1. Item…)', sales_cat: 'Category (e.g. New book)', sales_content: 'Details (e.g. Art book Vol.2 NT$300)', sales_add: 'Single item', sales_add_bundle: 'Bundle', sales_bundle_tag: 'Bundle', sales_bundle_name: 'Bundle name (e.g. New book set)', sales_bundle_item: 'Item name', sales_bundle_add_item: 'Add item', sales_bundle_old: 'The site backend has not been updated yet, so bundles can’t be saved for now — please use single items until the admin updates it.', sales_text_row: 'Other text (not in 💠 format — change it to single items or a bundle before submitting)', sales_text_warn: 'Some lines are not in 💠 format; they are kept as-is in the “Other text” box. Please turn them into single items or a bundle before submitting.', sales_text_conv: 'Turn each line into a single item', sales_preview: 'Text written to the sheet:', sales_default_cat: 'Item', sales_converted: 'The existing sales info was not in “💠Category【Details】” format and was converted automatically — please check before submitting.', pair_btn: '👑 Get admin pairing code', pair_why: 'Only the sheet owner can add you as an admin with this code. It is valid for 10 minutes and can be used once.', pair_label: 'Admin nickname', pair_label_ph: 'e.g. Editor A (shown in the audit log; not your real name)', pair_get: 'Get code', pair_code: 'Pairing code', pair_next: 'Ask the sheet owner to enter it under “🗂 攤位資料庫網站 › 👑 新增站長帳號” within 10 minutes.', edit_mine: '✏️ Edit my booth info', claim_pending: 'Claim under review (show code)', edit_new_row: 'new row', edit_new_row_note: 'This owner only has exhibition records so far — there is no row in the master database yet. After an admin approves your changes, a new row is created under this booth name.', nav_all: 'All booths', nav_admin: 'Admin', theme_system: '🌓 System', theme_light: '☀️ Light', theme_dark: '🌙 Dark', ov_title: 'Relationship network overview', ov_sub: '{n} owners / circles, {e} relations (groups of 3+) · purple = circle / shared booth, orange dashed = weak relation · double-click a node to open the owner', all_title: 'All booths', all_count: '{n} owners ({m} match)', all_any_event: 'All events', all_any_type: 'All types', all_ph: 'Filter by name, pen name, ID', col_owner: 'Owner', col_aka: 'Also known as', col_type: 'Type', col_events: 'Events', col_last: 'Last seen', col_plat: 'SNS', page_of: 'Page {p} / {n}', prev: '‹ Prev', next: 'Next ›', per_page: '{n} per page', only_renamed: 'Renamed only', only_active: 'In ongoing events', pen: 'Pen name', how_same: 'Same name (master DB)', how_log: 'Event record only', how_link: 'Linkage (SNS / pen name)', title: 'Booth Database', sub: 'Every booth name, SNS account and circle, grouped by owner',
@@ -74,7 +88,21 @@ window.I18N = {
     withdraw: 'Delete my sign-in records', withdraw_confirm: 'Clear your applicant code from every request on this site? Changes already applied are not undone.', withdraw_done: 'Cleared {n} cell(s)',
     report_title: 'Report wrong grouping', report_merge: 'Should be the same owner', report_split: 'These are different people (split)', report_other: 'Other owner ID', report_how: 'What do you want to report?', split_intro: 'Are the booth names on this page actually different people? Put each name in the group of its real owner: the same person together, different people in different groups. An admin will review and split them.', split_group: 'Group {n}', split_add: '+ Add a group', split_need: 'Make at least 2 groups, each with at least 1 name.', split_few: 'Only 1 booth name is visible, so there is nothing to split. (If old names are hidden, the owner or an admin needs to do this.)', split_note_ph: 'How do you know? e.g. their SNS accounts are different (optional)', split_sent: 'Sent. An admin will split them after checking.', split_need_backend: 'The site backend has not been updated yet, so split reports are not available right now.', split_pen: 'Pen name',
     err: 'Error', ok: 'Done', back: '← Back', privacy_link: 'Privacy policy', footer: 'Sources: booth database, event booth sheets, tw-doujin.info | Groupings are automatic estimates; owners can sign in to correct them after review',
-    dev_login: '(dev) fake sign-in', copy: 'Copy', copied: 'Copied', admin_note: 'Links are shown as plain text with safe attributes; shorteners, IP URLs and javascript: are rejected.'
+    consign_btn: 'Add consignment', consign_cancel_btn: 'Cancel consignment', consign_title: 'Add consignment',
+    consign_intro_owner: 'Record the event and days when your goods are sold at another circle’s booth. An admin must approve before the sheet is updated. Booth numbers are written as “A01 [寄]”.',
+    consign_intro_admin: 'Record a consignment for a circle. It is written to the sheet immediately (logged and revertible). Format: “A01 [寄]”.',
+    consign_event: 'Event', consign_days: 'Days and consignment booth numbers', consign_preview: 'How it will appear on the sheet',
+    consign_host: 'Host booth / circle', consign_host_ph: 'Name of the host booth',
+    consign_link: 'Proof link (optional)', consign_note: 'Notes', consign_note_ph: 'e.g. Agreed with the host to consign at A01 on day 2.',
+    consign_proof_need: 'Please enter the host name, and a proof link or a note',
+    consign_queued: 'Submitted. Nothing is written until an admin approves.', consign_applied: 'Written to the sheet',
+    consign_cancelled_q: 'Cancel request submitted for review', consign_cancelled: 'Consignment cleared (own booth numbers unchanged)',
+    consign_hint_own: '{name} holds this booth (day {d})', consign_hint_consign: '{name} already consigns at this number (day {d})', consign_hint_none: 'No booth currently uses this number',
+    consign_submit: 'Submit for review', consign_submit_admin: 'Write now', consign_pick_owner: 'Circle',
+    consign_no_booth: 'This circle has no booth at the event yet. After approval, a row is added at the bottom, with [寄] on every booth number.',
+    consign_have_booth: 'Existing booth: {s}. Consignment days will be added to the same row.',
+    consign_need_day: 'Select at least one day and enter a booth number', consign_search_ph: 'Search by name or ID',
+        dev_login: '(dev) fake sign-in', copy: 'Copy', copied: 'Copied', admin_note: 'Links are shown as plain text with safe attributes; shorteners, IP URLs and javascript: are rejected.'
   },
   ja: {
     langName: '日本語', ov_pairs: '2 件だけのつながりも表示', ov_tap: '関係図を読み込む', ov_tap_hint: '関係図は約 300 ノードあるため、スマホではタップしてから読み込みます。', ov_sub_pairs: '出展者／サークル {n}、関係 {e} 件（2 件だけのつながり {p} 組を含む）・ダブルクリックで出展者ページ', redirected: '{a} は {b} に統合されたため移動しました', sales_hint: '単品は 1 行 1 項目（💠カテゴリ【内容】）。セットはセット名＋番号付きの商品（💠セット名、1. 商品名…）', sales_cat: 'カテゴリ（例：新刊）', sales_content: '内容（例：画集 Vol.2 NT$300）', sales_add: '単品', sales_add_bundle: 'セット', sales_bundle_tag: 'セット', sales_bundle_name: 'セット名（例：新刊セット）', sales_bundle_item: '商品名', sales_bundle_add_item: '商品を追加', sales_bundle_old: 'サイトのバックエンドがまだ更新されていないため、セットは保存できません。更新されるまで単品をお使いください。', sales_text_row: 'その他の文字（💠 形式ではありません。送信前に単品かセットに直してください）', sales_text_warn: '💠 形式でない行があり、「その他の文字」欄にそのまま残しています。単品かセットに直してから送信してください。', sales_text_conv: '各行を単品に変換', sales_preview: 'シートに書き込まれる文字：', sales_default_cat: '頒布物', sales_converted: '既存の頒布情報が「💠カテゴリ【内容】」形式ではなかったため自動変換しました。確認してから送信してください。', pair_btn: '👑 管理者ペアリングコードを取得', pair_why: 'シートの所有者だけがこのコードであなたを管理者に追加できます。有効期限 10 分・1 回のみ。', pair_label: '管理者ニックネーム', pair_label_ph: '例：編集A（監査ログ表示用。本名は不可）', pair_get: 'コードを取得', pair_code: 'ペアリングコード', pair_next: 'シートの所有者に「🗂 攤位資料庫網站 › 👑 新增站長帳號」で 10 分以内に入力してもらってください。', edit_mine: '✏️ 自分のブース情報を編集', claim_pending: '申請審査中（確認コードを表示）', edit_new_row: '新規行', edit_new_row_note: 'この出展者には出展履歴しかなく、マスターデータベースに行がありません。管理者の承認後、このサークル名で新しい行が作成されます。', nav_all: '全サークル一覧', nav_admin: '管理画面', theme_system: '🌓 システム', theme_light: '☀️ ライト', theme_dark: '🌙 ダーク', ov_title: '関係ネットワーク全体図', ov_sub: '出展者／サークル {n}、関係 {e} 件（3 件以上つながるグループ）・紫の実線＝サークル／合同スペース、橙の破線＝弱い関連・ノードをダブルクリックで出展者ページへ', all_title: '全サークル一覧', all_count: '出展者 {n}（該当 {m}）', all_any_event: 'すべてのイベント', all_any_type: 'すべての種別', all_ph: '名前・ペンネーム・ID で絞り込み', col_owner: '出展者', col_aka: '別名', col_type: '種別', col_events: '出展数', col_last: '最終出展', col_plat: 'SNS', page_of: '{p} / {n} ページ', prev: '‹ 前へ', next: '次へ ›', per_page: '{n} 件ずつ', only_renamed: '名義変更ありのみ', only_active: '整理中のイベントに出展', pen: 'ペンネーム', how_same: '同名（マスターDB）', how_log: 'イベント記録のみ', how_link: '関連分析（SNS／ペンネーム）', title: 'ブースデータベース', sub: '歴代のサークル名・SNS・サークル関係を出展者ごとに整理',
@@ -112,6 +140,20 @@ window.I18N = {
     withdraw: 'ログイン記録を削除', withdraw_confirm: 'このサイトの全申請からあなたの申請者コードを消去しますか？反映済みの変更は元に戻りません。', withdraw_done: '{n} セルを消去しました',
     report_title: '関連の誤りを報告', report_merge: '同一出展者のはず', report_split: '別々の出展者です（分ける）', report_other: 'もう一方の出展者ID', report_how: '何を報告しますか？', split_intro: 'このページの屋号は、実は別々の出展者ですか？それぞれの屋号を本当の出展者のグループに入れてください（同じ人は同じグループ、別の人は別のグループ）。管理者が確認して分けます。', split_group: 'グループ{n}', split_add: '＋ グループを追加', split_need: '2グループ以上に分け、各グループに屋号を1つ以上入れてください。', split_few: '屋号が1つしか見えないため、分けられません。（過去の屋号が非表示の場合は、出展者本人か管理者が操作します。）', split_note_ph: '根拠（例：SNSアカウントが別）任意', split_sent: '送信しました。管理者が確認後に分けます。', split_need_backend: 'サイトのバックエンドが未更新のため、分割の報告は今は使えません。', split_pen: 'ペンネーム',
     err: 'エラー', ok: '完了', back: '← 戻る', privacy_link: 'プライバシーポリシー', footer: '出典：ブースデータベース・各イベントのスペース整理表・tw-doujin.info｜関連は自動推定です。出展者はログインして修正を申請できます（審査後に反映）',
-    dev_login: '（開発用）仮ログイン', copy: 'コピー', copied: 'コピーしました', admin_note: 'リンクは安全な属性付きのテキストとして表示します。短縮 URL・IP アドレス URL・javascript: は受け付けません。'
+    consign_btn: '委託出店を追加', consign_cancel_btn: '委託出店を取り消す', consign_title: '委託出店を追加',
+    consign_intro_owner: '他サークルのスペースで委託販売するイベントと日を登録します。管理者が承認するまでシートには書き込まれません。スペース番号は「A01 [寄]」の形式です。',
+    consign_intro_admin: '委託出店を登録します。確認後すぐにシートへ反映され、記録から取り消せます。形式は「A01 [寄]」です。',
+    consign_event: 'イベント', consign_days: '日と委託先スペース番号', consign_preview: 'シートに書かれる内容',
+    consign_host: '受け入れ先のスペース／サークル', consign_host_ph: '受け入れ先の名前',
+    consign_link: '証明リンク（任意）', consign_note: '説明', consign_note_ph: '例：2日目に A01 へ委託することで合意済み。',
+    consign_proof_need: '受け入れ先の名前と、証明リンクまたは説明を入力してください',
+    consign_queued: '送信しました。管理者の承認後にシートへ反映されます', consign_applied: 'シートに書き込みました',
+    consign_cancelled_q: '取り消し申請を送信しました', consign_cancelled: '委託表記を消しました（自身のスペース番号は変更していません）',
+    consign_hint_own: '{name} のスペースです（{d}日目）', consign_hint_consign: '{name} がこの番号に委託しています（{d}日目）', consign_hint_none: 'この番号のスペースはまだありません',
+    consign_submit: '審査に提出', consign_submit_admin: '書き込む', consign_pick_owner: 'サークル',
+    consign_no_booth: 'このサークルは本イベントに自ブースがありません。承認後、リストの末尾に追加され、スペース番号のあとに [寄] が付きます。',
+    consign_have_booth: '既存のスペース：{s}。同じ行に委託日を追加します。',
+    consign_need_day: '日付を選び、スペース番号を入力してください', consign_search_ph: '名前または ID で検索',
+        dev_login: '（開発用）仮ログイン', copy: 'コピー', copied: 'コピーしました', admin_note: 'リンクは安全な属性付きのテキストとして表示します。短縮 URL・IP アドレス URL・javascript: は受け付けません。'
   }
 };

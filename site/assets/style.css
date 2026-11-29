@@ -169,3 +169,23 @@ nav.side{display:block;margin-left:0;align-self:start;position:sticky;top:80px}
 .sp-sum{margin:10px 0 4px;padding:8px 12px;border-radius:12px;border:1px dashed var(--border);font-size:13px;line-height:1.7}
 .sp-pv .qi label{cursor:pointer}
 [data-theme=light] .sp-it{background:rgba(20,40,80,.03)}
+
+/* p10 寄攤 */
+.btn.consign-btn{background:var(--warm);border-color:var(--warm);color:#fff}
+.btn.consign-btn:hover{filter:brightness(1.05)}
+.mark-ji{color:var(--warm);font-weight:700}
+.consign-form .hint{margin:0 0 12px;line-height:1.7}
+.consign-form .ctx{border:1px dashed var(--border);border-radius:12px;padding:10px 12px;margin:0 0 14px;font-size:13px;line-height:1.7;background:rgba(255,255,255,.03)}
+[data-theme=light] .consign-form .ctx{background:rgba(20,40,80,.03)}
+.day-grid{display:flex;flex-direction:column;gap:10px;margin:8px 0 4px}
+.day-row{display:grid;grid-template-columns:140px 1fr;gap:10px;align-items:center;min-height:44px}
+.day-row .chip{min-height:44px;justify-content:center;display:inline-flex;align-items:center;width:100%}
+.day-row input.in{min-height:44px;font-size:16px}
+.hint-line{font-size:12.5px;color:var(--text-muted);margin-top:4px;min-height:1.4em}
+.preview-box{white-space:pre-wrap;word-break:break-all;background:var(--bg);border:1px dashed var(--border);border-radius:8px;padding:10px 12px;font-size:14px;margin:6px 0 0;font-family:inherit;line-height:1.8}
+.preview-box .ex{color:var(--text);font-weight:700}
+.form-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px;justify-content:flex-end}
+.form-actions .btn{min-height:44px;padding:10px 18px;font-size:14px}
+.picked{display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border-radius:12px;border:1px solid var(--accent);background:var(--accent-soft);margin-top:8px}
+.picked .nm{font-weight:700}.picked .id{color:var(--text-muted);font-size:12.5px}
+@media (max-width:640px){.day-row{grid-template-columns:1fr}}
