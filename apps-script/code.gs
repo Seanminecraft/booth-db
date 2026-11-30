@@ -22,7 +22,8 @@
  *   只在網站上審核的站長不要給試算表編輯權；試算表建議只分享給擁有者本人。
  *
  * 部署：部署 › 新增部署 › 類型「網頁應用程式」；執行身分「我」；存取權「所有人」。
- * 版本：2026-11-30 phase11（站長不受「操作太頻繁」限制：一般 LIMITS 與後台操作皆以伺服器端 ADMIN_UIDS 檢查豁免，不看客戶端旗標。包含 phase10 全部內容）。
+ * 版本：2026-11-30 phase13（認領驗證碼一產生就寫入「待完成」，站長後台可直接核准／拒絕；按「送出申請」後同一筆改為「待審核」。不新增欄位。包含 phase11 全部內容）。
+ * 前一版：2026-11-30 phase11（站長不受「操作太頻繁」限制：一般 LIMITS 與後台操作皆以伺服器端 ADMIN_UIDS 檢查豁免，不看客戶端旗標。包含 phase10 全部內容）。
  * 前一版：2026-11-29 phase10（寄攤：攤主提出證明後經站長審核才寫入整理表，站長可直接寫入；格式「攤位號 [寄]」或「既有號、攤位號 [寄]」；取消只清 [寄]）。包含 phase9 全部內容）。
  * 前一版：2026-11-28 phase9（場次可設 1／2／3 天：攤位卡與匯入支援第三天；FF48 預設 3 天；攤位號改依欄位標題讀取。包含 phase8 全部內容）。
  * 前一版：2026-11-28 phase8（回報關聯錯誤可「拆分攤主」：攤主回報、站長預覽核准或直接拆分、自動記錄為無關、可整批復原；包含 phase7 全部內容）。
@@ -33,7 +34,7 @@
  */
 
 /* ============================== 常數 ============================== */
-var VERSION = '2026-11-30-p11';
+var VERSION = '2026-11-30-p13';
 var SH = {
   DB: '新攤位資料庫',
   LOG: '場次出展紀錄',
@@ -537,15 +538,16 @@ function readSessionObj_(tok) {
 function readSession_(tok) { return readSessionObj_(tok).u; }
 function claimCode_(uid, ownerId) { return 'JP-' + b64u_(hmac_('claim:' + uid + ':' + ownerId, secret_())).replace(/[^A-Za-z0-9]/g, '').slice(0, 6).toUpperCase(); }
 
-/** 讀取認領狀態：回傳 {owned:[攤主ID], pending:[...], suspended:bool} */
+/** 讀取認領狀態：回傳 {owned:[攤主ID], pending:[待審核], drafts:[待完成], suspended:bool} */
 function claimsOf_(uid) {
-  var sh = sheet_(SH.CLAIM), n = sh.getLastRow(), out = { owned: [], pending: [], suspended: false, rejected: [] }; if (n < 2) return out;
+  var sh = sheet_(SH.CLAIM), n = sh.getLastRow(), out = { owned: [], pending: [], drafts: [], suspended: false, rejected: [] }; if (n < 2) return out;
   var v = sh.getRange(2, 1, n - 1, 14).getDisplayValues();
   v.forEach(function (r) { if (r[4] !== uid) return; var st = r[9];
-    if (st === '核准') out.owned.push(r[2]); else if (st === '待審核') out.pending.push(r[2]); else if (st === '停權') out.suspended = true; else if (st === '拒絕') out.rejected.push(r[2]); });
+    if (st === '核准') out.owned.push(r[2]); else if (st === '待審核') out.pending.push(r[2]); else if (st === '待完成') out.drafts.push(r[2]); else if (st === '停權') out.suspended = true; else if (st === '拒絕') out.rejected.push(r[2]); });
   // 攤主合併後：管理舊ID的人自動管理新ID（ID 合併對照）
   var mm = mergeMap_(); out.owned = out.owned.map(function (x) { return resolveId_(x, mm); }).filter(function (x, i, a) { return a.indexOf(x) === i; });
   out.pending = out.pending.map(function (x) { return resolveId_(x, mm); });
+  out.drafts = out.drafts.map(function (x) { return resolveId_(x, mm); }).filter(function (x, i, a) { return a.indexOf(x) === i && out.pending.indexOf(x) < 0; });
   return out;
 }
 function ownerSuspended_(ownerId) {
@@ -608,18 +610,46 @@ function doPost(e) {
   } catch (err) { return json_({ ok: false, error: String(err.message || err) }); }
   finally { try { lock.releaseLock(); } catch (x) { } }
 }
-function meInfo_(uid) { var c = claimsOf_(uid), ad = adminOf_(uid); return { uid: uid.slice(0, 8) + '…', owned: c.owned, pending: c.pending, suspended: c.suspended, fillMode: fillMode_(), active: activeEvents_().map(publicEvent_), admin: !!ad && prop_('ADMIN_WEB_DISABLED', '') !== '1', adminRole: ad ? ad.role : '' }; }
+function meInfo_(uid) { var c = claimsOf_(uid), ad = adminOf_(uid); return { uid: uid.slice(0, 8) + '…', owned: c.owned, pending: c.pending, drafts: c.drafts, suspended: c.suspended, fillMode: fillMode_(), active: activeEvents_().map(publicEvent_), admin: !!ad && prop_('ADMIN_WEB_DISABLED', '') !== '1', adminRole: ad ? ad.role : '' }; }
 
 /** 認領驗證方式（p5）：sns＝SNS 貼文（必須是貼文網址）；dm＝私訊 FB 粉專或 LINE 官方帳號；discord＝在動漫同人展資訊組 Discord 申請。
  * 三種方式都會產生同一個驗證碼，而且一律要站長人工核准。舊前端送的 post／空白視為 sns（空白時貼文網址選填，相容 p4 以前的流程）。 */
 var CLAIM_METHODS = { sns: 'SNS 貼文', dm: '私訊粉專／LINE', discord: 'Discord' };
 function claimMethodKey_(label) { label = str_(label); if (/discord/i.test(label)) return 'discord'; if (/私訊|LINE/i.test(label)) return 'dm'; return 'sns'; }
-/** 認領：b.preview＝只取得驗證碼與目前狀態（不寫入）；否則送出／更新申請。 */
+/** 未結案的認領狀態：待完成＝驗證碼已產生、攤主尚未按送出；待審核＝已送出，等站長處理。 */
+var CLAIM_OPEN_ST = ['待完成', '待審核'];
+function findOpenClaim_(uid, ownerId) {
+  var rows = claimRows_(), at = -1;
+  rows.forEach(function (r, i) {
+    if (r[2] === ownerId && r[4] === uid && CLAIM_OPEN_ST.indexOf(r[9]) >= 0) {
+      if (at < 0 || r[9] === '待審核') at = i; // 同一人同一攤主若有兩筆（不應發生），優先用待審核
+    }
+  });
+  return at < 0 ? null : { i: at, r: rows[at], status: rows[at][9] };
+}
+function claimOwnerName_(id) {
+  var detail = ownerDetail_(id);
+  return detail.dbRows.length ? detail.dbRows[0].fields[DB_NAME_HEADER] : (detail.history.length ? detail.history[detail.history.length - 1].name : '');
+}
+/** p13：驗證碼一律由伺服器以 HMAC 產生（忽略客戶端傳來的 code）。預覽時立刻寫入「待完成」；再開視窗或再預覽只重用同一列。 */
+function ensureDraftClaim_(uid, id, code) {
+  var ex = findOpenClaim_(uid, id);
+  if (ex) return { status: ex.status, code: ex.r[7] || code, method: ex.r[5] ? claimMethodKey_(ex.r[5]) : '', proof: ex.r[6], existing: true, id: ex.r[0] };
+  if (ownerSuspended_(id)) return { status: '未送出', code: code };
+  var name = claimOwnerName_(id), rowId = newId_('CL');
+  sheet_(SH.CLAIM).appendRow([rowId, now_(), id, safeCell_(name), uid, '', '', code, '', '待完成', '', '', 'owner', now_()]);
+  bumpVersion_();
+  return { status: '待完成', code: code, method: '', proof: '', existing: false, id: rowId };
+}
+/** 認領：b.preview＝取得驗證碼並寫入／重用「待完成」（已待審核則不改狀態）；否則送出或更新同一列為「待審核」。驗證碼不採信客戶端。 */
 function submitClaim_(uid, b) {
   var id = str_(b.ownerId); if (!/^C\d{5,}$/.test(id)) throw new Error('攤主ID 格式錯誤');
   var c = claimsOf_(uid); if (c.owned.indexOf(id) >= 0) return { status: '已核准' };
-  var code = claimCode_(uid, id), mine = function () { var rows = claimRows_(), at = -1; rows.forEach(function (r, i) { if (r[2] === id && r[4] === uid && r[9] === '待審核') at = i; }); return at < 0 ? null : { i: at, r: rows[at] }; };
-  if (b.preview) { var pr = c.pending.indexOf(id) >= 0 ? mine() : null; return pr ? { status: '待審核', code: code, method: claimMethodKey_(pr.r[5]), proof: pr.r[6] } : { status: c.pending.indexOf(id) >= 0 ? '待審核' : '未送出', code: code }; }
+  var code = claimCode_(uid, id); // 伺服器端產生，與 uid＋攤主ID 綁定；不使用 b.code
+  if (b.preview) {
+    var d = ensureDraftClaim_(uid, id, code);
+    return { status: d.status, code: d.code, method: d.method || '', proof: d.proof || '' };
+  }
   if (ownerSuspended_(id)) throw new Error('此攤主目前鎖定中，請聯絡站長');
   var raw = str_(b.method).trim().toLowerCase(), legacy = raw === '';
   var mk = raw === 'post' || raw === 'sns' || legacy ? 'sns' : raw === 'dm' || raw === 'line' || raw === 'fb' ? 'dm' : raw === 'discord' ? 'discord' : '';
@@ -634,12 +664,18 @@ function submitClaim_(uid, b) {
   var note = safeCell_(str_(b.note).slice(0, 300)) + (match ? '｜帳號相符，仍需確認貼文含驗證碼' : (proof ? '｜⚠ 貼文帳號不在資料庫內' : ''));
   var lock = LockService.getScriptLock(); lock.waitLock(10000);
   try {
-    var ex = c.pending.indexOf(id) >= 0 ? mine() : null;
-    if (ex) { // 已有待審核申請：更新驗證方式／貼文／說明（不新增列，不改申請時間與狀態）
-      if (!legacy) sheet_(SH.CLAIM).getRange(ex.i + 2, 6, 1, 4).setValues([[CLAIM_METHODS[mk], safeCell_(proof), code, note]]);
-      return { status: '待審核', code: code, method: legacy ? claimMethodKey_(ex.r[5]) : mk, updated: !legacy };
+    var ex = findOpenClaim_(uid, id);
+    if (ex) { // 已有待完成／待審核：更新同一列（不新增、不改申請時間與驗證碼）；送出後狀態一律為待審核
+      code = ex.r[7] || code;
+      if (!legacy || ex.status === '待完成') {
+        sheet_(SH.CLAIM).getRange(ex.i + 2, 6, 1, 5).setValues([[CLAIM_METHODS[mk], safeCell_(proof), code, note, '待審核']]);
+        sheet_(SH.CLAIM).getRange(ex.i + 2, 14).setValue(now_());
+        bumpVersion_();
+      }
+      return { status: '待審核', code: code, method: (!legacy || ex.status === '待完成') ? mk : claimMethodKey_(ex.r[5]), updated: !legacy || ex.status === '待完成' };
     }
     sheet_(SH.CLAIM).appendRow([newId_('CL'), now_(), id, safeCell_(name), uid, CLAIM_METHODS[mk], safeCell_(proof), code, note, '待審核', '', '', 'owner', now_()]);
+    bumpVersion_();
   } finally { lock.releaseLock(); }
   return { status: '待審核', code: code, method: mk };
 }
@@ -1197,9 +1233,9 @@ function menuSuspend() {
 function suspend_(t, restore, by, note) {
   var sh = sheet_(SH.CLAIM), last = sh.getLastRow(), v = last > 1 ? sh.getRange(2, 1, last - 1, 14).getValues() : [], n = 0, memo = (by ? by + '：' : '') + str_(note).slice(0, 200);
   if (/^u_[A-Za-z0-9_-]{10,}$/.test(t)) {
-    if (!restore) { v.forEach(function (r, i) { if (r[4] === t && (r[9] === '核准' || r[9] === '待審核')) { sh.getRange(i + 2, 10).setValue('停權'); sh.getRange(i + 2, 12).setValue(now_() + ' 站長停權（原狀態:' + r[9] + '）' + safeCell_(memo)); n++; } });
+    if (!restore) { v.forEach(function (r, i) { if (r[4] === t && (r[9] === '核准' || r[9] === '待審核' || r[9] === '待完成')) { sh.getRange(i + 2, 10).setValue('停權'); sh.getRange(i + 2, 12).setValue(now_() + ' 站長停權（原狀態:' + r[9] + '）' + safeCell_(memo)); n++; } });
       if (!n && !v.some(function (r) { return r[4] === t && r[9] === '停權'; })) { sh.appendRow([newId_('CL'), now_(), '', '（帳號停權）', t, '站長', '', '', safeCell_(memo), '停權', now_(), '', 'ban', now_()]); n = 1; } }
-    else v.forEach(function (r, i) { if (r[4] === t && r[9] === '停權') { sh.getRange(i + 2, 10).setValue(r[12] === 'ban' ? '撤銷' : /原狀態:待審核/.test(str_(r[11])) ? '待審核' : '核准'); sh.getRange(i + 2, 12).setValue(now_() + ' 站長恢復 ' + safeCell_(memo)); n++; } });
+    else v.forEach(function (r, i) { if (r[4] === t && r[9] === '停權') { sh.getRange(i + 2, 10).setValue(r[12] === 'ban' ? '撤銷' : /原狀態:待完成/.test(str_(r[11])) ? '待完成' : /原狀態:待審核/.test(str_(r[11])) ? '待審核' : '核准'); sh.getRange(i + 2, 12).setValue(now_() + ' 站長恢復 ' + safeCell_(memo)); n++; } });
   } else if (/^C\d{5,}$/.test(t)) {
     if (!restore) { sh.appendRow([newId_('CL'), now_(), t, '（攤主鎖定）', '*', '站長', '', '', safeCell_('鎖定此攤主：所有帳號暫停修改｜' + memo), '停權', now_(), '站長鎖定', 'lock', now_()]); n = 1; }
     else v.forEach(function (r, i) { if (r[2] === t && r[4] === '*' && r[9] === '停權') { sh.getRange(i + 2, 10).setValue('撤銷'); n++; } });
@@ -1624,7 +1660,7 @@ function rowsFromFirst_(sh, ncols, statusCol, pred) {
 function adminCountsRaw_() {
   return cached_('acounts', 20, function () {
     var out = { queue: 0, relations: 0, owners: 0, second: [], at: now_() }, cs = ss_().getSheetByName(SH.CLAIM), es = ss_().getSheetByName(SH.EDIT), n;
-    if (cs && (n = cs.getLastRow()) > 1) cs.getRange(2, 10, n - 1, 1).getDisplayValues().forEach(function (r) { if (r[0] === '待審核') out.queue++; else if (r[0] === '停權') out.owners++; });
+    if (cs && (n = cs.getLastRow()) > 1) cs.getRange(2, 10, n - 1, 1).getDisplayValues().forEach(function (r) { if (r[0] === '待審核' || r[0] === '待完成') out.queue++; else if (r[0] === '停權') out.owners++; });
     if (es && (n = es.getLastRow()) > 1) {
       var ty = es.getRange(2, 3, n - 1, 1).getDisplayValues(), st = es.getRange(2, 13, n - 1, 3).getDisplayValues();
       for (var i = 0; i < st.length; i++) {
@@ -1667,7 +1703,7 @@ function adminQueue_(ctx, b) {
   b = b || {};
   var db = readDbC_(), idx = cached_('index', CACHE_TTL, buildIndex_), byId = {}; idx.owners.forEach(function (o) { byId[o[0]] = o; });
   var nm = function (id) { return (byId[id] && byId[id][1]) || id; };
-  var cl = rowsFromFirst_(sheet_(SH.CLAIM), 14, 10, function (s0) { return s0 === '待審核'; }).rows.filter(function (r) { return r[9] === '待審核'; });
+  var cl = rowsFromFirst_(sheet_(SH.CLAIM), 14, 10, function (s0) { return CLAIM_OPEN_ST.indexOf(s0) >= 0; }).rows.filter(function (r) { return CLAIM_OPEN_ST.indexOf(r[9]) >= 0; });
   var EDR = rowsFromFirst_(sheet_(SH.EDIT), 19, 13, function (s0) { return OPEN_ST.indexOf(s0) >= 0; });
   // 只掃一次主資料庫，且只看這些待審項目牽涉到的攤主（以前是每筆待審項目各掃一整張表）
   var need = {}; cl.forEach(function (r) { need[r[2]] = 1; }); EDR.rows.forEach(function (r) { if (OPEN_ST.indexOf(r[12]) >= 0 && r[2] !== '關聯回報') need[r[3]] = 1; });
@@ -1675,7 +1711,8 @@ function adminQueue_(ctx, b) {
   var knownC = {}, known = function (id) { if (knownC[id]) return knownC[id]; var out = []; (rowsOf[id] || []).forEach(function (j) { var r = db.rows[j]; SNS_COLS.forEach(function (h) { var i = db.hm[normHeader_(h)]; if (i === undefined) return; splitUrls_(r[i]).forEach(function (u) { var k = snsKey_(u); if (k && out.indexOf(k) < 0) out.push(k); }); }); }); return (knownC[id] = out.slice(0, 12)); };
   var cnt = {}; cl.forEach(function (x) { cnt[x[2]] = (cnt[x[2]] || 0) + 1; });
   var claims = cl.map(function (r) { var same = cnt[r[2]];
-    return { id: r[0], at: r[1], ownerId: r[2], ownerName: nm(r[2]), who: str_(r[4]).slice(0, 8) + '…', whoFull: r[4], method: r[5], proof: r[6], code: r[7], note: str_(r[8]).split('｜')[0], match: /相符/.test(r[8]), competing: same > 1 ? same : 0, known: known(r[2]) }; });
+    return { id: r[0], at: r[1], ownerId: r[2], ownerName: nm(r[2]) || r[3], who: str_(r[4]).slice(0, 8) + '…', whoFull: r[4], method: r[5], proof: r[6], code: r[7], note: str_(r[8]).split('｜')[0], status: r[9], match: /相符/.test(r[8]), competing: same > 1 ? same : 0, known: known(r[2]) }; });
+  claims.sort(function (a, b) { return str_(b.at).localeCompare(str_(a.at)); }); // 新的在前（含待完成，不自動過期）
   var E = {}, evOf = function (code) { if (!(code in E)) { var ev = findEvent_(code); try { E[code] = ev ? evRawC_(ev, b.fresh) : null; } catch (x) { E[code] = null; } } return E[code]; };
   var B = {}, order = [];
   EDR.rows.forEach(function (r, i) {
@@ -1714,11 +1751,11 @@ function adminDecide_(ctx, b) {
     var ci = -1; for (var i = 0; i < cl.length; i++) if (cl[i][0] === id) { ci = i; break; }
     if (ci >= 0) { // ---- 認領 ----
       var cur = str_(csh.getRange(ci + 2, 10).getValue());
-      if (cur !== '待審核') { res.handled.push({ id: id, status: cur, by: str_(csh.getRange(ci + 2, 12).getValue()) }); return; }
+      if (CLAIM_OPEN_ST.indexOf(cur) < 0) { res.handled.push({ id: id, status: cur, by: str_(csh.getRange(ci + 2, 12).getValue()) }); return; }
       var st = dec === 'reject' ? '拒絕' : dec === 'suspend' ? '停權' : '核准';
       csh.getRange(ci + 2, 10).setValue(st); csh.getRange(ci + 2, 11).setValue(now_()); csh.getRange(ci + 2, 12).setValue(safeCell_('站長 ' + label + (note ? '：' + note : '')));
       if (dec === 'suspend') suspend_(cl[ci][4], false, '站長 ' + label, note);
-      alog_(ctx.uid, '認領' + st, cl[ci][2] + ' ' + cl[ci][3], '', '待審核', st, SH.CLAIM + '!J' + (ci + 2), '', id, note); res.done++; return;
+      alog_(ctx.uid, '認領' + st, cl[ci][2] + ' ' + cl[ci][3], '', cur, st, SH.CLAIM + '!J' + (ci + 2), '', id, note); res.done++; return;
     }
     var ei = -1; for (var j = 0; j < ed.length; j++) if (ed[j][0] === id) { ei = j; break; }
     if (ei < 0) { res.skipped++; res.results.push({ id: id, ok: false, error: '找不到申請' }); return; }

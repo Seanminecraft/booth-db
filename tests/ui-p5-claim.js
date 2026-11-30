@@ -21,12 +21,15 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const pick = (p, m) => p.evaluate(m => document.querySelector(`#modal label.cm[data-m=${m}] input`).click(), m);
   const submit = p => p.evaluate(() => [...document.querySelectorAll('#mbody button.btn')].find(x => !/ghost/.test(x.className)).click());
   const txt = p => p.$eval('#mbody', e => e.textContent);
-  // 1. 預覽不建立申請：打開視窗再關掉，「我的攤位」不會出現待審核
+  // 1. 打開視窗即寫入「待完成」：驗證碼出現；「我的攤位」看到尚未送出，但不是待審核
   let s = await open('p5ui-viewer', 'C00005');
   ok('打開認領視窗就有驗證碼與複製鈕', await s.p.evaluate(() => /^JP-/.test(document.querySelector('#modal .code').textContent) && !!document.querySelector('#modal .copyb')));
   ok('預設是 SNS 驗證並顯示貼文網址欄', await s.p.evaluate(() => document.querySelector('#modal label.cm.on').dataset.m === 'sns' && !!document.querySelector('#modal .cdetail input.in')));
+  ok('打開視窗即提示驗證碼已記錄在站長後台', /驗證碼已記錄在站長後台/.test(await txt(s.p)));
   await s.p.evaluate(() => { location.hash = '#/me'; }); await sleep(2000);
-  ok('只打開視窗不會建立待審核認領（preview）', !/待審核的認領/.test(await s.p.$eval('#app', e => e.textContent)));
+  const meTxt = await s.p.$eval('#app', e => e.textContent);
+  ok('只打開視窗不會變成「待審核的認領」', !/待審核的認領/.test(meTxt));
+  ok('只打開視窗會出現「尚未送出的認領」', /尚未送出的認領/.test(meTxt));
   await s.ctx.close();
   // 2. SNS：沒有貼文網址／個人頁 → 前端擋下，不送出
   s = await open('p5ui-sns', 'C00006'); await submit(s.p); await sleep(500);

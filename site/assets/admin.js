@@ -111,19 +111,33 @@ window.viewAdmin = function (C, parts) {
         h('button', { class: 'pill', onclick: function () { main.querySelectorAll('input[data-low]').forEach(function (c) { c.checked = true; c.dispatchEvent(new Event('change')); }); }, text: '選取所有低風險（<30、非身分欄位）' }),
         h('span', { class: 'muted', style: 'margin-left:auto', text: '批次核准需 10 分鐘內登入；身分欄位需逐筆二次驗證' }));
       var nItems = q.batches.reduce(function (a, b) { return a + b.items.length; }, 0);
-      add(main, h('div', { class: 'card', style: 'padding:14px 18px' }, h('h3', { style: 'margin:0' }, '待審核 ', h('small', { text: '認領 ' + q.claims.length + '・修改／填寫 ' + nItems + ' 欄（' + q.batches.length + ' 批）・場次填寫模式：' + (q.mode === 'live' ? '即時制' : '審核制') }))));
+      var nDraft = q.claims.filter(function (c) { return c.status === '待完成'; }).length, nPendC = q.claims.length - nDraft;
+      var claimSum = '認領 ' + q.claims.length + (nDraft ? '（待審核 ' + nPendC + '・待完成 ' + nDraft + '）' : '');
+      var qf = h('input', { class: 'in', placeholder: '搜尋驗證碼／攤主／申請者', style: 'max-width:280px', 'aria-label': '搜尋認領申請' });
+      add(main, h('div', { class: 'card', style: 'padding:14px 18px' }, h('h3', { style: 'margin:0' }, '待審核 ', h('small', { text: claimSum + '・修改／填寫 ' + nItems + ' 欄（' + q.batches.length + ' 批）・場次填寫模式：' + (q.mode === 'live' ? '即時制' : '審核制') })), qf));
       add(main, bulk);
       function cb(id, low) { var c = h('input', { type: 'checkbox', 'data-low': low ? '1' : null }); c.addEventListener('change', function () { if (c.checked) sel[id] = 1; else delete sel[id]; cnt.textContent = Object.keys(sel).length; }); return c; }
+      var claimBox = h('div', { class: 'qclaims' });
       q.claims.forEach(function (c) {
-        add(main, h('div', { class: 'qi ' + (c.match ? 'lo' : 'hi') },
-          h('div', { class: 'qh' }, cb(c.id, false), h('span', { class: 'tag act', text: '認領' }), h('a', { class: 'nm', href: '#/o/' + c.ownerId, text: c.ownerName }), h('span', { class: 'muted', text: c.ownerId + '・申請者 ' + c.who + '・' + c.at }),
+        var draft = c.status === '待完成';
+        var methodTxt = c.method ? ((/Discord/i.test(c.method) ? '🎮 ' : /私訊|LINE/.test(c.method) ? '💬 ' : '🔗 ') + c.method) : '（尚未選擇驗證方式）';
+        var proofHint = c.proof ? linkPreview(c.proof, [c.match ? ['ok', '✓ 帳號相符，仍需確認貼文含驗證碼'] : ['bad', '✗ 貼文帳號不在此攤主的 SNS 內']]) : h('span', { class: 'muted', text: /Discord/i.test(c.method) ? '（Discord 申請：到動漫同人展資訊組「攤位整理系統後台 攤主權限申請」頻道核對驗證碼）' : /私訊|LINE/.test(c.method) ? '（私訊 FB 粉專／LINE 官方帳號：核對訊息裡的驗證碼）' : '（尚未提供貼文網址：請攤主補上，或改用私訊／Discord）' });
+        var hay = [c.code, c.ownerId, c.ownerName, c.who, c.whoFull, c.method, c.note, c.status, c.id].join(' ').toLowerCase();
+        add(claimBox, h('div', { class: 'qi claim ' + (draft ? 'mid draft' : (c.match ? 'lo' : 'hi')), 'data-q': hay },
+          h('div', { class: 'qh' }, cb(c.id, false), h('span', { class: 'tag act', text: '認領' }), draft ? h('span', { class: 'tag draft', text: '待完成' }) : null, h('a', { class: 'nm', href: '#/o/' + c.ownerId, text: c.ownerName }), h('span', { class: 'muted', text: c.ownerId + '・申請者 ' + c.who + '・' + c.at }),
             c.competing ? h('span', { class: 'flag bad', text: '⚠ 同一攤主有 ' + c.competing + ' 筆認領' }) : null),
-          h('div', { class: 'kv', style: 'margin-top:8px' }, h('div', { text: '驗證方式' }), h('div', null, h('span', { class: 'tag', text: (/Discord/i.test(c.method) ? '🎮 ' : /私訊|LINE/.test(c.method) ? '💬 ' : '🔗 ') + c.method })), h('div', { text: '驗證碼' }), h('div', null, h('span', { class: 'code', style: 'font-size:14px;padding:2px 8px', text: c.code })),
-            h('div', { text: '驗證貼文' }), h('div', null, c.proof ? linkPreview(c.proof, [c.match ? ['ok', '✓ 帳號相符，仍需確認貼文含驗證碼'] : ['bad', '✗ 貼文帳號不在此攤主的 SNS 內']]) : h('span', { class: 'muted', text: /Discord/i.test(c.method) ? '（Discord 申請：到動漫同人展資訊組「攤位整理系統後台 攤主權限申請」頻道核對驗證碼）' : /私訊|LINE/.test(c.method) ? '（私訊 FB 粉專／LINE 官方帳號：核對訊息裡的驗證碼）' : '（尚未提供貼文網址：請攤主補上，或改用私訊／Discord）' })),
+          draft ? h('div', { class: 'note warn', style: 'margin-top:8px', text: '攤主已取得驗證碼，但還沒按「送出申請」。若已私訊或在 Discord 貼上驗證碼，可直接核准或拒絕。' }) : null,
+          h('div', { class: 'kv', style: 'margin-top:8px' }, h('div', { text: '驗證方式' }), h('div', null, h('span', { class: 'tag', text: methodTxt })), h('div', { text: '驗證碼' }), h('div', null, h('span', { class: 'code', style: 'font-size:14px;padding:2px 8px', text: c.code })),
+            h('div', { text: '驗證貼文' }), h('div', null, proofHint),
             h('div', { text: '資料庫既有 SNS' }), h('div', { class: 'tags', style: 'margin:0' }, c.known.length ? c.known.map(function (k) { return h('span', { class: 'tag', text: k }); }) : h('span', { class: 'muted', text: '（無）' })),
             c.note ? h('div', { text: '說明' }) : null, c.note ? h('div', { text: c.note }) : null),
           h('div', { class: 'qb' }, h('button', { class: 'btn ok', onclick: function () { decide([c.id], 'approve'); }, text: '✅ 核准' }), h('button', { class: 'btn no', onclick: function () { decide([c.id], 'reject'); }, text: '✖ 拒絕' }),
             h('button', { class: 'pill', onclick: function () { ask('停權此申請帳號', '原因（會記錄在稽核紀錄）', true).then(function (n) { if (n) decide([c.id], 'suspend', n); }); }, text: '⛔ 停權此帳號' }))));
+      });
+      add(main, claimBox);
+      qf.addEventListener('input', function () {
+        var v = qf.value.trim().toLowerCase();
+        claimBox.querySelectorAll('.qi.claim').forEach(function (el) { el.hidden = !!(v && (el.getAttribute('data-q') || '').indexOf(v) < 0); });
       });
       q.batches.forEach(function (b) {
         var max = Math.max.apply(null, b.items.map(function (x) { return x.risk; })), second = b.items.some(function (x) { return x.status === '待第二位確認'; });

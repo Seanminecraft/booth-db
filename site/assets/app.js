@@ -224,7 +224,7 @@
       if (d.redirect) { toast(t('redirected', { a: id, b: d.redirect })); location.replace('#/o/' + d.redirect); return; }
       var o = S.byId[id] || [id, id, [], '', [], '', [], 0, []]; clear(app);
       if (full && full.names) { o = o.slice(); o[2] = full.names; }
-      var me = S.me || { owned: [], pending: [] }, mine = me.owned.indexOf(id) >= 0, pend = !mine && me.pending.indexOf(id) >= 0;
+      var me = S.me || { owned: [], pending: [], drafts: [] }, mine = me.owned.indexOf(id) >= 0, isPend = me.pending.indexOf(id) >= 0, isDraft = (me.drafts || []).indexOf(id) >= 0, pend = !mine && (isPend || isDraft);
       var namesHid = !!(o[9] || d.namesHidden || (full && full.namesHidden));
       var sns = [], seen = {}, fields = {};
       d.dbRows.forEach(function (row) { Object.keys(row.fields).forEach(function (k) { var v = row.fields[k]; if (TEXT_FIELDS.indexOf(k) >= 0) { if (!fields[k]) fields[k] = []; if (fields[k].indexOf(v) < 0) fields[k].push(v); } urls(v).forEach(function (u) { var s = safeUrl(u); if (s && !seen[s]) { seen[s] = 1; sns.push(s); } }); }); });
@@ -233,7 +233,7 @@
         h('div', { class: 'dhead' }, o[5] ? thumb(o[5]) : null,
           h('div', null, h('div', { class: 'big', text: o[1] || id }), h('div', { class: 'meta' }, id, o[3] ? ' ・ ' + o[3] : '', ' ・ ', t('events_n', { n: (o[4] || []).length })),
             hidden && !o[5] ? h('div', { class: 'muted', text: '🖼 ' + t('thumb_hidden') }) : null),
-          h('div', { class: 'acts' }, mine ? h('button', { class: 'btn', onclick: function () { editFlow(id); }, text: t('edit_mine') }) : pend ? h('button', { class: 'btn ghost', onclick: function () { claimFlow(id, o[1]); }, text: t('claim_pending') }) : h('button', { class: 'btn', onclick: function () { claimFlow(id, o[1]); }, text: t('is_me') }),
+          h('div', { class: 'acts' }, mine ? h('button', { class: 'btn', onclick: function () { editFlow(id); }, text: t('edit_mine') }) : pend ? h('button', { class: 'btn ghost', onclick: function () { claimFlow(id, o[1]); }, text: t(isPend ? 'claim_pending' : 'claim_draft') }) : h('button', { class: 'btn', onclick: function () { claimFlow(id, o[1]); }, text: t('is_me') }),
             (mine || me.admin) ? h('button', { class: 'btn consign-btn', onclick: function () { consignFlow({ ownerId: id, ownerName: o[1] || id, admin: !!me.admin && !mine }); }, text: t('consign_btn') }) : null,
             h('button', { class: 'btn ghost', onclick: function () { reportFlow(id, d); }, text: t('report_wrong') }),
             me.admin ? h('button', { class: 'btn admx', onclick: function () { adminEditFlow(id); }, text: '🛠 站長直接編輯' }) : null,
@@ -403,6 +403,8 @@
             h('div', { class: 'acts', style: 'justify-content:flex-start;margin-top:8px' }, h('button', { class: 'btn', onclick: function () { editFlow(id); }, text: t('edit_title') }), h('a', { class: 'btn ghost', href: '#/o/' + id, text: t('ev_open_owner') }),
               (o[4] || []).filter(function (c) { return activeCodes().indexOf(c) >= 0; }).map(function (c) { return h('a', { class: 'btn ghost', href: '#/events/' + encodeURIComponent(c), text: c + ' ' + t('go_fill') }); }))); })) : h('div', { class: 'muted', text: t('me_none') })));
         if (me.pending.length) add(app, h('section', { class: 'card' }, h('h3', { text: t('me_pending') }), h('div', { class: 'tags' }, me.pending.map(function (id) { var o = S.byId[id]; return h('a', { class: 'tag', href: '#', onclick: function (e) { e.preventDefault(); claimFlow(id, o ? o[1] : id); }, text: (o ? o[1] : id) + ' (' + id + ')' }); }))));
+        var drafts = (me.drafts || []).filter(function (id) { return me.pending.indexOf(id) < 0 && me.owned.indexOf(id) < 0; });
+        if (drafts.length) add(app, h('section', { class: 'card' }, h('h3', { text: t('me_draft') }), h('div', { class: 'tags' }, drafts.map(function (id) { var o = S.byId[id]; return h('a', { class: 'tag', href: '#', onclick: function (e) { e.preventDefault(); claimFlow(id, o ? o[1] : id); }, text: (o ? o[1] : id) + ' (' + id + ')' }); }))));
         add(app, h('div', { class: 'note', text: t('admin_note') }));
       });
     }).catch(fail);
@@ -535,8 +537,9 @@
         h('div', { class: 'acts', style: 'justify-content:flex-start' }, m === 'discord' ? extA(CLAIM_LINKS.discord, '🎮 ' + t('cm_dc_join'), 'btn') : m === 'dm' ? [extA(CLAIM_LINKS.fb, '📘 ' + t('cm_fb'), 'btn'), extA(CLAIM_LINKS.line, '💬 ' + t('cm_line'), 'btn')] : null, h('button', { class: 'btn ghost', onclick: closeModal, text: t('ok') }))]);
       after.scrollIntoView && after.scrollIntoView({ block: 'nearest' }); }
     function show(d) { clear(status); if (d.status === '已核准') { add(status, h('div', { class: 'note good', text: d.status })); form.hidden = true; return; }
-      code = d.code || code; codeView(); if (d.status === '待審核') { if (d.method) pick(d.method); add(status, h('div', { class: 'note warn', text: t('me_pending') + (d.method ? '・' + t('claim_cur') + t({ sns: 'cm_sns', dm: 'cm_dm', discord: 'cm_dc' }[d.method]) : '') })); } }
-    // 先取得驗證碼（p5：preview 不寫入；p4 以前的後端會在這一步建立申請，之後的送出會被忽略，所以下方另有提示）
+      code = d.code || code; codeView(); if (d.status === '待審核') { if (d.method) pick(d.method); add(status, h('div', { class: 'note warn', text: t('me_pending') + (d.method ? '・' + t('claim_cur') + t({ sns: 'cm_sns', dm: 'cm_dm', discord: 'cm_dc' }[d.method]) : '') })); }
+      else if (d.status === '待完成') { add(status, h('div', { class: 'note', text: t('claim_draft_note') })); } }
+    // 先取得驗證碼（p13：產生時立刻寫入「待完成」，按送出後同一筆改為「待審核」。p4 以前的後端會在這一步直接建立待審核申請）
     apiPost({ action: 'claim', ownerId: id, preview: true }).then(function (j) { show(j.data); }).catch(function (e) { clear(status); add(status, h('div', { class: 'note bad', text: e.message })); });
     function send() {
       var m = cur, u = proof.value.trim();

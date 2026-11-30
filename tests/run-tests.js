@@ -541,12 +541,12 @@ ok('任何工作表都沒有 email／姓名／sub', !all.includes('someone@examp
   const taken = new Set(claims().map(r => r[2])), free = dbS.data.slice(1).filter(r => /^C\d{5,}$/.test(r[idc]) && !taken.has(r[idc]) && !G.ownerSuspended_(r[idc]));
   const pickFree = () => { const r = free.shift(); taken.add(r[idc]); return r; };
   const nRows = () => claims().length, rowOf = (id, u) => claims().find(r => r[2] === id && r[4] === u);
-  // 預覽：只拿驗證碼，不寫入
+  // p13：預覽立刻寫入「待完成」；再開不重複，且不吃「送出」3 次／日上限
   const U1 = login('p5-dm'), u1 = G.readSession_(U1.session), o1 = pickFree()[idc], n0 = nRows();
-  const pv = A({ action: 'claim', session: U1.session, ownerId: o1, preview: true });
-  ok('[p5] 預覽只回傳驗證碼與「未送出」，不新增認領列', pv.ok && /^JP-[A-Z0-9]{6}$/.test(pv.data.code) && pv.data.status === '未送出' && nRows() === n0, JSON.stringify(pv.data));
+  const pv = A({ action: 'claim', session: U1.session, ownerId: o1, preview: true, code: 'FAKE-CODE' });
+  ok('[p5/p13] 預覽立刻寫入待完成，驗證碼由伺服器產生（不理客戶端 code）', pv.ok && /^JP-[A-Z0-9]{6}$/.test(pv.data.code) && pv.data.code !== 'FAKE-CODE' && pv.data.status === '待完成' && nRows() === n0 + 1 && rowOf(o1, u1)[9] === '待完成', JSON.stringify(pv.data));
   for (let i = 0; i < 5; i++) A({ action: 'claim', session: U1.session, ownerId: o1, preview: true });
-  ok('[p5] 預覽不吃認領次數上限（3 次／日）', A({ action: 'claim', session: U1.session, ownerId: o1, preview: true }).ok);
+  ok('[p5/p13] 再開預覽不新增列、驗證碼不變，且不吃認領次數上限（3 次／日）', nRows() === n0 + 1 && rowOf(o1, u1)[7] === pv.data.code && A({ action: 'claim', session: U1.session, ownerId: o1, preview: true }).ok);
   // 私訊粉專／LINE：不需要網址，送了網址也不存
   const d1 = A({ action: 'claim', session: U1.session, ownerId: o1, method: 'dm', proofUrl: 'https://x.com/evil/status/1234567890', note: '已私訊 LINE' });
   const r1 = rowOf(o1, u1);
@@ -657,7 +657,7 @@ ok('任何工作表都沒有 email／姓名／sub', !all.includes('someone@examp
   ok('[p7] 站長寫入也擋非選項值、整理表不變', bad7.ok === false && evS.data[ti - 1][cA] === '一般, R18', bad7.error);
   // -- 後台數字：admin.counts --
   const C1 = A({ action: 'admin.counts', session: AD.session }), SU = A({ action: 'admin.summary', session: AD.session });
-  ok('[p7] admin.counts：回傳各分頁數量、與 summary 一致', C1.ok && JSON.stringify(C1.data.counts) === JSON.stringify(SU.data.counts) && C1.data.total === C1.data.counts.queue + C1.data.counts.relations && C1.data.version === '2026-11-30-p11', JSON.stringify(C1.data || C1.error));
+  ok('[p7] admin.counts：回傳各分頁數量、與 summary 一致', C1.ok && JSON.stringify(C1.data.counts) === JSON.stringify(SU.data.counts) && C1.data.total === C1.data.counts.queue + C1.data.counts.relations && C1.data.version === G.VERSION, JSON.stringify(C1.data || C1.error));
   const NO7 = login('plain-user-p7');
   ok('[p7] admin.counts：非站長被拒、偽造 session 被拒', /沒有站長權限/.test(A({ action: 'admin.counts', session: NO7.session }).error) && A({ action: 'admin.counts', session: AD.session.slice(0, -2) + 'xx' }).ok === false);
   let allOk = true; for (let i = 0; i < 350; i++) if (!A({ action: 'admin.counts', session: AD.session }).ok) { allOk = false; break; }
@@ -830,7 +830,7 @@ ok('任何工作表都沒有 email／姓名／sub', !all.includes('someone@examp
   sheet(DB_ID, '認領申請').appendRow(['CLp10b', G.now_(), 'C02492', '加帕利天藍怪預警中心', uid2, 'SNS 貼文', '', 'JP-P10B', 'p10', '核准', G.now_(), '', 'owner', G.now_()]);
   G.bumpVersion_();
 
-  ok('[p10] 版本字串', get({ action: 'meta' }).version === '2026-11-30-p11', get({ action: 'meta' }).version);
+  ok('[p10] 版本字串', get({ action: 'meta' }).version === G.VERSION, get({ action: 'meta' }).version);
   ok('[p10] 格式：只有寄攤', G.formatConsignCell_('', 'A01') === 'A01 [寄]');
   ok('[p10] 格式：既有＋寄攤（頓號）', G.formatConsignCell_('巳01,巳02', 'A01') === '巳01,巳02、A01 [寄]');
   ok('[p10] 格式：三天場同一天', G.formatConsignCell_('N38', 'A01') === 'N38、A01 [寄]');
@@ -922,7 +922,7 @@ ok('任何工作表都沒有 email／姓名／sub', !all.includes('someone@examp
 {
   const A = b => post(b), login = sub => post({ action: 'login', idToken: 'fake:' + sub });
   const AD = login('admin-one'), PU = login('p11-plain');
-  ok('[p11] 版本字串', get({ action: 'meta' }).version === '2026-11-30-p11', get({ action: 'meta' }).version);
+  ok('[p11] 版本字串', get({ action: 'meta' }).version === G.VERSION, get({ action: 'meta' }).version);
   ok('[p11] admin-one 已在 ADMIN_UIDS，p11-plain 不是', !!G.adminOf_(G.readSession_(AD.session)) && !G.adminOf_(G.readSession_(PU.session)));
   let adminOk = 0;
   for (let i = 0; i < 35; i++) {
@@ -945,6 +945,71 @@ ok('任何工作表都沒有 email／姓名／sub', !all.includes('someone@examp
     if (!r.ok) { apiOk = false; apiErr = r.error; break; }
   }
   ok('[p11] 站長後台不受原 300 次／小時上限（連呼 310 次 summary 仍可用）', apiOk, apiErr);
+}
+
+
+// ===== p13. 驗證碼一產生就寫入「待完成」，站長可直接核准／拒絕 =====
+{
+  const A = b => post(b), login = sub => post({ action: 'login', idToken: 'fake:' + sub });
+  const dbS = sheet(DB_ID, '新攤位資料庫'), H = dbS.data[0], idc = H.indexOf('攤主ID');
+  const taken = new Set(claims().map(r => r[2])), free = dbS.data.slice(1).filter(r => /^C\d{5,}$/.test(r[idc]) && !taken.has(r[idc]) && !G.ownerSuspended_(r[idc]));
+  const pickFree = () => { const r = free.shift(); taken.add(r[idc]); return r; };
+  const rowOf = (id, u) => claims().find(r => r[2] === id && r[4] === u);
+  const AD = login('admin-one');
+  ok('[p13] 版本字串', get({ action: 'meta' }).version === '2026-11-30-p13', get({ action: 'meta' }).version);
+
+  const U = login('p13-owner'), uid = G.readSession_(U.session), o = pickFree()[idc], n0 = claims().length;
+  const q0 = A({ action: 'admin.counts', session: AD.session }).data.counts.queue;
+  const pv = A({ action: 'claim', session: U.session, ownerId: o, preview: true, code: 'JP-HACK01' });
+  const r0 = rowOf(o, uid);
+  ok('[p13] 產生驗證碼即寫入：狀態待完成、含驗證碼／帳號／攤主／時間', pv.ok && pv.data.status === '待完成' && r0 && r0[2] === o && r0[4] === uid && r0[7] === pv.data.code && /^JP-[A-Z0-9]{6}$/.test(r0[7]) && r0[7] !== 'JP-HACK01' && r0[9] === '待完成' && r0[1] && claims().length === n0 + 1, JSON.stringify(r0 && r0.slice(0, 10)));
+  const me0 = A({ action: 'me', session: U.session }).me;
+  ok('[p13] 尚未送出：me.drafts 有此攤主，me.pending 沒有', me0.drafts.indexOf(o) >= 0 && me0.pending.indexOf(o) < 0, JSON.stringify(me0));
+  G.bumpVersion_();
+  const q1 = A({ action: 'admin.counts', session: AD.session }).data.counts.queue;
+  ok('[p13] 待完成計入後台待審核數量', q1 === q0 + 1, q0 + ' → ' + q1);
+
+  const pv2 = A({ action: 'claim', session: U.session, ownerId: o, preview: true });
+  ok('[p13] 再開視窗重用同一筆（不重複）', pv2.data.status === '待完成' && pv2.data.code === pv.data.code && claims().length === n0 + 1 && claims().filter(r => r[2] === o && r[4] === uid && r[9] === '待完成').length === 1);
+
+  const q = A({ action: 'admin.queue', session: AD.session });
+  const qc = q.ok && q.data.claims.find(c => c.ownerId === o && c.whoFull === uid);
+  ok('[p13] 站長佇列列出待完成（含驗證碼、可辨識狀態）', qc && qc.status === '待完成' && qc.code === pv.data.code && qc.id === r0[0], JSON.stringify(qc && { id: qc.id, st: qc.status, code: qc.code }));
+  const times = q.data.claims.map(c => c.at);
+  ok('[p13] 認領佇列依時間新到舊排序', times.every((t, i) => !i || times[i - 1] >= t), times.slice(0, 8).join(' | '));
+
+  const ap = A({ action: 'admin.decide', session: AD.session, ids: [qc.id], decision: 'approve', note: '私訊已核對驗證碼' });
+  ok('[p13] 站長可直接核准待完成（與待審核相同）', ap.ok && ap.data.done === 1 && rowOf(o, uid)[9] === '核准', JSON.stringify(ap.data || ap.error));
+  const meA = A({ action: 'me', session: U.session }).me;
+  ok('[p13] 核准後進入 owned，不再待完成／待審核', meA.owned.indexOf(o) >= 0 && meA.drafts.indexOf(o) < 0 && meA.pending.indexOf(o) < 0);
+
+  // 另一筆：待完成 → 送出申請（同一列改待審核）→ 拒絕
+  const U2 = login('p13-owner2'), uid2 = G.readSession_(U2.session), o2 = pickFree()[idc];
+  const d2 = A({ action: 'claim', session: U2.session, ownerId: o2, preview: true });
+  const id2 = rowOf(o2, uid2)[0], n2 = claims().length;
+  const sent = A({ action: 'claim', session: U2.session, ownerId: o2, method: 'discord', note: '已在頻道貼上' });
+  const r2 = rowOf(o2, uid2);
+  ok('[p13] 按送出後同一筆改為待審核，不新增列', sent.ok && sent.data.status === '待審核' && sent.data.updated && claims().length === n2 && r2[0] === id2 && r2[5] === 'Discord' && r2[7] === d2.data.code && r2[9] === '待審核', JSON.stringify(r2 && r2.slice(0, 10)));
+  const me2 = A({ action: 'me', session: U2.session }).me;
+  ok('[p13] 送出後改列在 me.pending，離開 drafts', me2.pending.indexOf(o2) >= 0 && me2.drafts.indexOf(o2) < 0);
+
+  const U3 = login('p13-reject'), uid3 = G.readSession_(U3.session), o3 = pickFree()[idc];
+  A({ action: 'claim', session: U3.session, ownerId: o3, preview: true });
+  const id3 = rowOf(o3, uid3)[0];
+  const rj = A({ action: 'admin.decide', session: AD.session, ids: [id3], decision: 'reject', note: '驗證碼已核對但非本人' });
+  ok('[p13] 站長可直接拒絕待完成', rj.ok && rj.data.done === 1 && rowOf(o3, uid3)[9] === '拒絕', JSON.stringify(rj.data || rj.error));
+
+  // 頻率限制：一般帳號 preview 用 claimcode（60／日），送出仍 3／日；站長豁免
+  const UR = login('p13-rate');
+  let last, i;
+  const oR = pickFree()[idc];
+  for (i = 0; i < 4; i++) last = A({ action: 'claim', session: UR.session, ownerId: oR, method: i % 2 ? 'dm' : 'discord' });
+  ok('[p13] 一般帳號送出認領仍有 3 次／日上限', last.ok === false && /頻繁/.test(last.error), last.error);
+  let adminHit = false;
+  try { for (i = 0; i < 70; i++) G.rate_(G.readSession_(AD.session), 'claimcode'); } catch (e) { adminHit = /頻繁/.test(String(e.message || e)); }
+  ok('[p13] 站長仍不受 claimcode 頻率限制', !adminHit);
+
+  ok('[p13] 認領申請仍為 14 欄（未新增欄位）', claims().every(r => r.length <= 14) && sheet(DB_ID, '認領申請').data[0].length === 14);
 }
 
 ok('自我檢查全部通過', G.selfTest_().every(l => l.startsWith('✅')), G.selfTest_().filter(l => !l.startsWith('✅')).join(' '));

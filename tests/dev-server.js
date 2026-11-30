@@ -55,6 +55,7 @@ if (!process.env.NO_SEED) {
   log(P({ action: 'claim', session: sa, ownerId: 'C00113', proofUrl: 'https://twitter.com/e831118/status/1859990001112223334', note: '我是 Feshana 的作者，貼文已發在主帳號' }), 'claim a');
   log(P({ action: 'claim', session: sb, ownerId: 'C00113', proofUrl: 'https://x.com/feshana_official2/status/1859990001112229999', note: '本人' }), 'claim b');
   log(P({ action: 'claim', session: sc, ownerId: 'C00002', method: 'dm', note: '已私訊加帕利粉專，帳號 TOHOORIN' }), 'claim c');
+  log(P({ action: 'claim', session: S_('claimer-draft'), ownerId: 'C00011', preview: true }), 'claim draft p13');
   log(P({ action: 'edit', session: s1, ownerId: 'C00968', rowName: '心桃魅夢', changes: { 'IG': 'https://www.instagram.com/mion_kokomo_new/?igsh=abc', '官方網站': 'https://mionkokomo.carrd.co/', '筆名': 'Mion Kokomo 心桃' } }), 'edit 968');
   log(P({ action: 'eventfill', session: s1, ownerId: 'C00968', event: 'FFK19', booth: '心桃魅夢', boothNo: '子05', changes: { '販售資訊': '💠新刊【心桃畫冊 Vol.2 NT$300】\n💠周邊【壓克力立牌、明信片】', '預告': 'https://x.com/MionKokomo/status/1860001112223334445', '試閱': 'https://www.pixiv.net/artworks/124578963?utm_source=twitter' } }), 'fill 968');
   log(P({ action: 'edit', session: s7, ownerId: 'C00007', rowName: '', changes: { 'TWITTER (1)': 'https://x.com/duck_doodle_new', 'Linktree等連結整合網頁': 'https://xn--80ak6aa92e.com/duck' } }), 'edit 7');
