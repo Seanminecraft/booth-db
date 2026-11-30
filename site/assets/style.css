@@ -149,7 +149,8 @@ nav.side{display:block;margin-left:0;align-self:start;position:sticky;top:80px}
 .cmethods label.cm.on{border-color:var(--accent);background:var(--bg-card-hover)}
 .cmethods label.cm input{accent-color:var(--accent)}
 .cdetail{padding:4px 2px}.cdetail ol.steps{margin:6px 0 8px;padding-left:1.4em;line-height:1.7}
-.claimcode{margin:8px 0}.claimcode .code{font-size:20px}
+.claimcode{margin:8px 0}.claimcode .code{font-size:20px;user-select:all;-webkit-user-select:all}
+.copyhint{display:block;width:100%;font-size:12px;margin-top:2px}
 .btn.sm{padding:6px 12px;font-size:13px}
 .claimremind{font-weight:700;font-size:15px}
 

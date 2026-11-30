@@ -415,8 +415,102 @@
   function isPostUrl(u) { return POST_RE.some(function (re) { return re.test(u); }); }
   function backendAtLeast(v) { return !!(S.meta && S.meta.version && S.meta.version >= v); }
   function extA(href, text, cls) { return h('a', { class: cls || 'btn ghost sm', href: href, target: '_blank', rel: 'noopener noreferrer', referrerpolicy: 'no-referrer', text: text }); }
-  function copyBtn(getText) { return h('button', { class: 'btn ghost sm copyb', type: 'button', onclick: function (e) { var b = e.currentTarget, v = getText(); var done = function () { b.textContent = t('copied'); setTimeout(function () { b.textContent = t('copy'); }, 1500); };
-    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(v).then(done, function () { prompt(t('copy'), v); }); else { prompt(t('copy'), v); } }, text: t('copy') }); }
+  /* 複製驗證碼：先同步 execCommand（保留點擊手勢，iOS／內建瀏覽器較穩），同時啟動 Clipboard API；
+   * 兩者都失敗就選取畫面上的驗證碼，並顯示提示（不依賴常被封鎖的 prompt）。 */
+  function legacyCopy(text) {
+    text = String(text == null ? '' : text);
+    if (!text || !document.body) return false;
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.setAttribute('aria-hidden', 'true');
+    ta.tabIndex = -1;
+    ta.style.cssText = 'position:fixed;top:0;left:0;width:2em;height:2em;padding:0;margin:0;border:0;outline:none;box-shadow:none;background:transparent;opacity:0.01;z-index:-1;';
+    document.body.appendChild(ta);
+    ta.contentEditable = 'true';
+    ta.readOnly = false;
+    var ok = false, sel;
+    try {
+      if (navigator.userAgent && /ipad|iphone|ipod/i.test(navigator.userAgent)) {
+        var range = document.createRange();
+        range.selectNodeContents(ta);
+        sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+        if (ta.setSelectionRange) ta.setSelectionRange(0, text.length);
+      } else {
+        ta.select();
+      }
+      ta.focus();
+      ok = document.execCommand('copy');
+    } catch (err) { ok = false; }
+    if (sel) try { sel.removeAllRanges(); } catch (err2) { }
+    if (ta.parentNode) ta.parentNode.removeChild(ta);
+    return !!ok;
+  }
+  function selectNearbyCode(btn) {
+    var box = btn;
+    while (box && !(box.classList && box.classList.contains('claimcode'))) box = box.parentNode;
+    var el = box && box.querySelector ? box.querySelector('.code') : null;
+    if (!el) return false;
+    try {
+      var r = document.createRange();
+      r.selectNodeContents(el);
+      var s = window.getSelection();
+      s.removeAllRanges();
+      s.addRange(r);
+      return true;
+    } catch (err) { return false; }
+  }
+  function copyText(text, done, fail, waitMs) {
+    text = String(text == null ? '' : text);
+    if (!text) { fail(); return; }
+    var finished = false;
+    function succeed() { if (finished) return; finished = true; done(); }
+    function giveUp() { if (finished) return; finished = true; fail(); }
+    var clip = null;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      try { clip = navigator.clipboard.writeText(text); } catch (err) { clip = null; }
+    }
+    if (legacyCopy(text)) {
+      if (clip && clip.then) clip.then(function () {}, function () {});
+      succeed();
+      return;
+    }
+    if (clip && clip.then) {
+      var timer = setTimeout(giveUp, waitMs || 800);
+      clip.then(function () { clearTimeout(timer); succeed(); }, function () { clearTimeout(timer); giveUp(); });
+      return;
+    }
+    giveUp();
+  }
+  function copyBtn(getText) {
+    return h('button', { class: 'btn ghost sm copyb', type: 'button', onclick: function (e) {
+      e.preventDefault();
+      var b = e.currentTarget, v = getText(), hide;
+      if (!v) return;
+      function clearHint() {
+        var hint = b.parentNode && b.parentNode.querySelector('.copyhint');
+        if (hint) hint.parentNode.removeChild(hint);
+        b.removeAttribute('data-copy-fail');
+      }
+      function ok() {
+        clearHint();
+        b.textContent = t('copied');
+        clearTimeout(hide);
+        hide = setTimeout(function () { b.textContent = t('copy'); }, 2000);
+      }
+      function no() {
+        var selected = selectNearbyCode(b);
+        b.textContent = t('copy');
+        b.setAttribute('data-copy-fail', '1');
+        var wrap = b.parentNode;
+        if (wrap && !wrap.querySelector('.copyhint')) add(wrap, h('span', { class: 'copyhint muted', text: t('copy_fail') }));
+        if (!selected) { try { window.prompt(t('copy'), v); } catch (err) { } }
+      }
+      copyText(v, ok, no);
+    }, text: t('copy') });
+  }
   function claimFlow(id, name) {
     if (needLogin()) return;
     var code = '', cur = 'sns', sent = false;

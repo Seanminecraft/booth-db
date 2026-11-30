@@ -77,4 +77,82 @@ if (fs.existsSync(fx)) {
   const passAgain = all.map(c => S6.serSales(S6.parseSales(c, '商品'))).filter(o => !/^(?!💠|\d)/m.test(o));
   ok('[p6] 沒有其他文字的格子，組回後都通過後端', passAgain.every(o => backend(o).ok), passAgain.filter(o => !backend(o).ok).slice(0, 2).join(' / '));
 }
-console.log('\n' + pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);
+
+// 3. 驗證碼複製（legacyCopy／copyText）：模擬 Clipboard API 與 execCommand 成敗
+function mockDom(opts) {
+  opts = opts || {};
+  const created = [], execCalls = [];
+  const body = { kids: [], appendChild(n) { this.kids.push(n); n.parentNode = this; }, removeChild(n) { this.kids = this.kids.filter(x => x !== n); n.parentNode = null; } };
+  const document = {
+    body,
+    createElement(tag) {
+      const n = { tagName: tag, value: '', style: { cssText: '' }, contentEditable: '', readOnly: false, tabIndex: 0, attrs: {},
+        setAttribute(k, v) { this.attrs[k] = v; }, focus() { this.focused = true; }, select() { this.selected = true; },
+        setSelectionRange(a, b) { this.range = [a, b]; } };
+      created.push(n); return n;
+    },
+    execCommand(cmd) { execCalls.push(cmd); return opts.exec === undefined ? true : !!opts.exec; },
+    createRange() { return { selectNodeContents(n) { this.node = n; } }; }
+  };
+  const window = { getSelection() { return { removeAllRanges() { this.cleared = true; }, addRange(r) { this.range = r; } }; } };
+  const navigator = { userAgent: opts.ua || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120', clipboard: opts.clipboard };
+  return { document, window, navigator, created, execCalls, body };
+}
+const loadCopy = (dom) => new Function('document', 'window', 'navigator', grab('legacyCopy') + grab('selectNearbyCode') + grab('copyText') + 'return { legacyCopy: legacyCopy, selectNearbyCode: selectNearbyCode, copyText: copyText };')(dom.document, dom.window, dom.navigator);
+
+(function () {
+  const d = mockDom(); const F = loadCopy(d);
+  ok('[copy] legacyCopy：寫入 textarea、呼叫 execCommand("copy")、用完移除', F.legacyCopy('JP-AB12CD') === true && d.created.length === 1 && d.created[0].value === 'JP-AB12CD' && d.execCalls.join() === 'copy' && d.body.kids.length === 0);
+})();
+(function () {
+  const d = mockDom({ ua: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)' }); const F = loadCopy(d);
+  ok('[copy] iOS：用 setSelectionRange 選取全文', F.legacyCopy('JP-IOS001') && d.created[0].range && d.created[0].range[0] === 0 && d.created[0].range[1] === 'JP-IOS001'.length);
+})();
+(function () {
+  const d = mockDom({ exec: false }); const F = loadCopy(d);
+  ok('[copy] execCommand 失敗時 legacyCopy 回傳 false', F.legacyCopy('JP-FAIL1') === false);
+})();
+(function () {
+  let done = 0, fail = 0;
+  const clip = { writeText() { return Promise.reject(new Error('denied')); } };
+  const d = mockDom({ exec: true, clipboard: clip }); const F = loadCopy(d);
+  F.copyText('JP-OKSYNC', function () { done++; }, function () { fail++; });
+  ok('[copy] execCommand 成功時立刻完成，不等 Clipboard API', done === 1 && fail === 0);
+})();
+(function () {
+  let resolveWrite;
+  const clip = { writeText() { return new Promise(r => { resolveWrite = r; }); } };
+  const d = mockDom({ exec: false, clipboard: clip }); const F = loadCopy(d);
+  let done = 0, fail = 0;
+  F.copyText('JP-ASYNC', function () { done++; }, function () { fail++; }, 50);
+  ok('[copy] execCommand 失敗、Clipboard API 還在等時尚未結束', done === 0 && fail === 0);
+  resolveWrite();
+  return Promise.resolve().then(() => { ok('[copy] Clipboard API 成功時標示已複製', done === 1 && fail === 0); });
+})().then(function () {
+  let done = 0, failN = 0;
+  const clip = { writeText() { return Promise.reject(new Error('denied')); } };
+  const d = mockDom({ exec: false, clipboard: clip }); const F = loadCopy(d);
+  F.copyText('JP-BOTHFAIL', function () { done++; }, function () { failN++; }, 50);
+  return Promise.resolve().then(() => { ok('[copy] Clipboard API 與 execCommand 都失敗時走失敗回呼', done === 0 && failN === 1); });
+}).then(function () {
+  let done = 0, failN = 0;
+  const clip = { writeText() { return new Promise(() => { }); } };
+  const d = mockDom({ exec: false, clipboard: clip }); const F = loadCopy(d);
+  F.copyText('JP-HANG', function () { done++; }, function () { failN++; }, 40);
+  return new Promise(r => setTimeout(r, 80)).then(() => { ok('[copy] Clipboard API 逾時未回應時走失敗回呼', done === 0 && failN === 1); });
+}).then(function () {
+  const box = { classList: { contains(c) { return c === 'claimcode'; } }, querySelector(sel) { return sel === '.code' ? this.code : null; }, code: { text: 'JP-SEL01' } };
+  const btn = { parentNode: box };
+  let selected = null;
+  const document = { createRange() { return { selectNodeContents(n) { selected = n; } }; } };
+  const window = { getSelection() { return { removeAllRanges() {}, addRange() {} }; } };
+  const F = new Function('document', 'window', 'navigator', grab('selectNearbyCode') + 'return { selectNearbyCode: selectNearbyCode };')(document, window, { userAgent: '' });
+  ok('[copy] 失敗時可選取旁邊的驗證碼文字', F.selectNearbyCode(btn) === true && selected === box.code);
+}).then(function () {
+  let failN = 0;
+  const d = mockDom({ exec: true }); const F = loadCopy(d);
+  F.copyText('', function () {}, function () { failN++; });
+  ok('[copy] 空字串直接失敗、不呼叫 execCommand', failN === 1 && d.execCalls.length === 0);
+}).then(function () {
+  console.log('\n' + pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);
+}).catch(function (e) { console.error(e); console.log('\n' + pass + ' passed, ' + fail + ' failed'); process.exit(1); });
