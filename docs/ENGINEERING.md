@@ -162,7 +162,7 @@
 | `report` | `a, b, kind(merge|split), note` | 關聯錯誤回報 |
 | `withdraw` | | 清除本人所有申請者代號，回傳清除格數 |
 
-頻率限制（`LIMITS`，每帳號）：login 20/小時、claim 3/日（送出，失敗也算）、claimcode 60/日（preview）、edit 20/日、eventfill 30/日、thumb 30/小時、report 10/日。超過時拒絕並通知站長。
+頻率限制（`LIMITS`，每帳號）：login 20/小時、claim 3/日（送出，失敗也算）、claimcode 60/日（preview）、edit 20/日、eventfill 30/日、consign 20/日、thumb 30/小時、report 10/日、namevis 30/日。超過時拒絕並通知站長。已列入 `ADMIN_UIDS` 的站長不受此限（`rate_` 以伺服器端 `adminOf_` 檢查，不看客戶端旗標）。
 
 ## 6. 登入（Google Identity Services）
 
@@ -306,7 +306,7 @@ PUPPETEER_PATH=…/puppeteer-core node tests/ui-regression-c02492.js   # 攤主�
 ### 14.6 站長 API（POST，皆需 `session` 且為站長）
 讀取（不鎖）：`admin.summary`、`admin.queue`、`admin.relations`、`admin.suspensions`、`admin.events`、`admin.audit`（`q`、`kind`、`from`）。
 寫入（`LockService`）：`admin.decide`（`ids, decision: approve|approve2|override|reject|suspend, note`）、`admin.revert`（`ids` 或 `batch`）、`admin.ownerEdit`、`admin.eventEdit`、`admin.relationDecide`（`merge|unrelated|skip`）、`admin.suspend`、`admin.mode`、`admin.eventAdd`、`admin.eventRemove`、`admin.importPreview`、`admin.importCreate`、`admin.mergeEvent`、`admin.adminRemove`、`admin.adminLabel`。
-另：`admin.pairStart`（任何登入者，限 10 次／日）。站長操作頻率上限 300 次／小時。
+另：`admin.pairStart`（任何登入者；一般帳號沿用 report 上限 10 次／日）。已列入 `ADMIN_UIDS` 的站長不受頻率限制（含一般 `LIMITS` 與原後台 300 次／小時上限）；以伺服器端檢查為準。
 
 ### 14.7 新分頁
 | 分頁 | 欄位 |

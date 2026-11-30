@@ -657,7 +657,7 @@ ok('任何工作表都沒有 email／姓名／sub', !all.includes('someone@examp
   ok('[p7] 站長寫入也擋非選項值、整理表不變', bad7.ok === false && evS.data[ti - 1][cA] === '一般, R18', bad7.error);
   // -- 後台數字：admin.counts --
   const C1 = A({ action: 'admin.counts', session: AD.session }), SU = A({ action: 'admin.summary', session: AD.session });
-  ok('[p7] admin.counts：回傳各分頁數量、與 summary 一致', C1.ok && JSON.stringify(C1.data.counts) === JSON.stringify(SU.data.counts) && C1.data.total === C1.data.counts.queue + C1.data.counts.relations && C1.data.version === '2026-11-29-p10', JSON.stringify(C1.data || C1.error));
+  ok('[p7] admin.counts：回傳各分頁數量、與 summary 一致', C1.ok && JSON.stringify(C1.data.counts) === JSON.stringify(SU.data.counts) && C1.data.total === C1.data.counts.queue + C1.data.counts.relations && C1.data.version === '2026-11-30-p11', JSON.stringify(C1.data || C1.error));
   const NO7 = login('plain-user-p7');
   ok('[p7] admin.counts：非站長被拒、偽造 session 被拒', /沒有站長權限/.test(A({ action: 'admin.counts', session: NO7.session }).error) && A({ action: 'admin.counts', session: AD.session.slice(0, -2) + 'xx' }).ok === false);
   let allOk = true; for (let i = 0; i < 350; i++) if (!A({ action: 'admin.counts', session: AD.session }).ok) { allOk = false; break; }
@@ -830,7 +830,7 @@ ok('任何工作表都沒有 email／姓名／sub', !all.includes('someone@examp
   sheet(DB_ID, '認領申請').appendRow(['CLp10b', G.now_(), 'C02492', '加帕利天藍怪預警中心', uid2, 'SNS 貼文', '', 'JP-P10B', 'p10', '核准', G.now_(), '', 'owner', G.now_()]);
   G.bumpVersion_();
 
-  ok('[p10] 版本字串', get({ action: 'meta' }).version === '2026-11-29-p10', get({ action: 'meta' }).version);
+  ok('[p10] 版本字串', get({ action: 'meta' }).version === '2026-11-30-p11', get({ action: 'meta' }).version);
   ok('[p10] 格式：只有寄攤', G.formatConsignCell_('', 'A01') === 'A01 [寄]');
   ok('[p10] 格式：既有＋寄攤（頓號）', G.formatConsignCell_('巳01,巳02', 'A01') === '巳01,巳02、A01 [寄]');
   ok('[p10] 格式：三天場同一天', G.formatConsignCell_('N38', 'A01') === 'N38、A01 [寄]');
@@ -918,6 +918,34 @@ ok('任何工作表都沒有 email／姓名／sub', !all.includes('someone@examp
   ok('[p10] 網站攤位卡第二天為 A01 [寄]', mWeb && mWeb.day2 === 'A01 [寄]' && mWeb.day1 === '巳01,巳02', JSON.stringify(mWeb && { d1: mWeb.day1, d2: mWeb.day2 }));
 })();
 
+// ===== p11. 站長不受頻率限制 =====
+{
+  const A = b => post(b), login = sub => post({ action: 'login', idToken: 'fake:' + sub });
+  const AD = login('admin-one'), PU = login('p11-plain');
+  ok('[p11] 版本字串', get({ action: 'meta' }).version === '2026-11-30-p11', get({ action: 'meta' }).version);
+  ok('[p11] admin-one 已在 ADMIN_UIDS，p11-plain 不是', !!G.adminOf_(G.readSession_(AD.session)) && !G.adminOf_(G.readSession_(PU.session)));
+  let adminOk = 0;
+  for (let i = 0; i < 35; i++) {
+    const r = A({ action: 'preview', session: AD.session, admin: false, isAdmin: false, changes: { '其他連結': 'https://www.threads.net/@a' + i }, old: {} });
+    if (r.ok) adminOk++;
+  }
+  ok('[p11] 站長 preview 超過 thumb 上限（30／小時）仍可用（伺服器檢查 ADMIN_UIDS）', adminOk === 35, 'ok=' + adminOk);
+  let userLimited = false, userErr = '';
+  for (let i = 0; i < 35; i++) {
+    const r = A({ action: 'preview', session: PU.session, admin: true, isAdmin: true, changes: { '其他連結': 'https://www.threads.net/@p' + i }, old: {} });
+    if (!r.ok && /頻繁/.test(r.error)) { userLimited = true; userErr = r.error; break; }
+  }
+  ok('[p11] 一般帳號即使送出 admin 旗標仍受頻率限制', userLimited, userErr);
+  let adminHit = false;
+  try { for (let i = 0; i < 25; i++) G.rate_(G.readSession_(AD.session), 'edit'); } catch (e) { adminHit = /頻繁/.test(String(e.message || e)); }
+  ok('[p11] rate_ 對已列入 ADMIN_UIDS 的 uid 直接放行', !adminHit);
+  let apiOk = true, apiErr = '';
+  for (let i = 0; i < 310; i++) {
+    const r = A({ action: 'admin.summary', session: AD.session });
+    if (!r.ok) { apiOk = false; apiErr = r.error; break; }
+  }
+  ok('[p11] 站長後台不受原 300 次／小時上限（連呼 310 次 summary 仍可用）', apiOk, apiErr);
+}
 
 ok('自我檢查全部通過', G.selfTest_().every(l => l.startsWith('✅')), G.selfTest_().filter(l => !l.startsWith('✅')).join(' '));
 console.log(results.join('\n')); console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

@@ -22,7 +22,8 @@
  *   只在網站上審核的站長不要給試算表編輯權；試算表建議只分享給擁有者本人。
  *
  * 部署：部署 › 新增部署 › 類型「網頁應用程式」；執行身分「我」；存取權「所有人」。
- * 版本：2026-11-29 phase10（寄攤：攤主提出證明後經站長審核才寫入整理表，站長可直接寫入；格式「攤位號 [寄]」或「既有號、攤位號 [寄]」；取消只清 [寄]）。包含 phase9 全部內容）。
+ * 版本：2026-11-30 phase11（站長不受「操作太頻繁」限制：一般 LIMITS 與後台操作皆以伺服器端 ADMIN_UIDS 檢查豁免，不看客戶端旗標。包含 phase10 全部內容）。
+ * 前一版：2026-11-29 phase10（寄攤：攤主提出證明後經站長審核才寫入整理表，站長可直接寫入；格式「攤位號 [寄]」或「既有號、攤位號 [寄]」；取消只清 [寄]）。包含 phase9 全部內容）。
  * 前一版：2026-11-28 phase9（場次可設 1／2／3 天：攤位卡與匯入支援第三天；FF48 預設 3 天；攤位號改依欄位標題讀取。包含 phase8 全部內容）。
  * 前一版：2026-11-28 phase8（回報關聯錯誤可「拆分攤主」：攤主回報、站長預覽核准或直接拆分、自動記錄為無關、可整批復原；包含 phase7 全部內容）。
  * 前一版：2026-11-28 phase7（站長後台提速＋待審核數量 adminCounts＋「使用過的攤名」可隱藏＋作品類型／年齡分級可複選）。
@@ -32,7 +33,7 @@
  */
 
 /* ============================== 常數 ============================== */
-var VERSION = '2026-11-29-p10';
+var VERSION = '2026-11-30-p11';
 var SH = {
   DB: '新攤位資料庫',
   LOG: '場次出展紀錄',
@@ -552,6 +553,7 @@ function ownerSuspended_(ownerId) {
   return sh.getRange(2, 1, n - 1, 14).getDisplayValues().some(function (r) { return r[2] === ownerId && r[9] === '停權' && r[4] === '*'; });
 }
 function rate_(uid, kind) {
+  if (adminOf_(uid)) return; // p11：站長不受「操作太頻繁」限制（以 ADMIN_UIDS 伺服器端檢查為準，不看客戶端旗標）
   var lim = LIMITS[kind]; if (!lim) return; var c = CacheService.getScriptCache(), win = Math.floor(Date.now() / 1000 / lim[1]), k = 'rl:' + kind + ':' + uid + ':' + win;
   var n = +(c.get(k) || 0) + 1; c.put(k, String(n), lim[1]);
   if (n > lim[0]) { if (n === lim[0] + 1) alert_('頻率限制觸發', '使用者 ' + uid + ' 在 ' + kind + ' 超過上限（' + lim[0] + '/' + lim[1] + ' 秒）'); throw new Error('操作太頻繁，請稍後再試'); }
@@ -1589,17 +1591,15 @@ function adminCtx_(body, needAdmin) {
   return { uid: s.u, admin: a, s: s, fresh: age < FRESH_MS };
 }
 function needFresh_(ctx, what) { if (!ctx.fresh) throw new Error('REAUTH:「' + what + '」需要在 10 分鐘內重新登入 Google 才能執行'); }
-var ADMIN_LIMIT = [300, 3600];
 function adminApi_(a, body, lock) {
   try {
     if (a === 'admin.pairStart') { var c0 = adminCtx_(body, false); rate_(c0.uid, 'report');
       if (c0.admin) return { ok: true, data: { already: true, label: c0.admin.label } };
       var code = pairCode_(); CacheService.getScriptCache().put('pair:' + code, JSON.stringify({ u: c0.uid, label: safeCell_(str_(body.label).replace(/[<>]/g, '').slice(0, 20)), at: now_() }), 600);
       return { ok: true, data: { code: code, expiresIn: 600 } }; }
-    var ctx = adminCtx_(body, true), uid = ctx.uid;
-    if (a === 'admin.counts') return { ok: true, data: adminCounts_(ctx) }; // p7：輕量、不計入操作頻率上限（每分鐘輪詢用）
-    var c = CacheService.getScriptCache(), k = 'arl:' + uid + ':' + Math.floor(Date.now() / 1000 / ADMIN_LIMIT[1]), n = +(c.get(k) || 0) + 1; c.put(k, String(n), ADMIN_LIMIT[1]);
-    if (n > ADMIN_LIMIT[0]) throw new Error('站長操作太頻繁，請稍後再試');
+    var ctx = adminCtx_(body, true);
+    if (a === 'admin.counts') return { ok: true, data: adminCounts_(ctx) }; // p7：輕量計數（每分鐘輪詢用）
+    // p11：站長後台不再套用頻率上限（adminCtx_ 已在伺服器端確認 ADMIN_UIDS）
     var READ = { 'admin.home': adminHome_, 'admin.hiddenNames': adminHiddenNames_, 'admin.summary': adminSummary_, 'admin.queue': adminQueue_, 'admin.audit': adminAudit_, 'admin.events': adminEvents_, 'admin.relations': adminRelations_, 'admin.splitPreview': adminSplitPreview_, 'admin.suspensions': adminSuspensions_ };
     if (READ[a]) return { ok: true, data: READ[a](ctx, body) };
     lock.waitLock(25000);
