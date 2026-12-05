@@ -77,8 +77,8 @@ window.viewAdmin = function (C, parts) {
   function ask(title, hint, required) {
     return new Promise(function (ok) {
       var inp = h('textarea', { class: 'in', placeholder: hint || '', maxlength: 300 }), msg = h('div');
-      C.modal(title, [inp, msg, h('p', { class: 'acts' }, h('button', { class: 'btn ghost', onclick: function () { C.closeModal(); ok(null); }, text: '取消' }),
-        h('button', { class: 'btn', onclick: function () { var v = inp.value.trim(); if (required && v.length < (required === true ? 1 : required)) { msg.className = 'note bad'; msg.textContent = '此欄必填'; return; } C.closeModal(); ok(v); }, text: '確定' }))]);
+      C.modal(title, [inp, msg, h('p', { class: 'acts' }, h('button', { class: 'btn ghost', onclick: function () { if (C.closeModal() === false) return; ok(null); }, text: '取消' }),
+        h('button', { class: 'btn', onclick: function () { var v = inp.value.trim(); if (required && v.length < (required === true ? 1 : required)) { msg.className = 'note bad'; msg.textContent = '此欄必填'; return; } C.closeModal(true); ok(v); }, text: '確定' }))]);
       setTimeout(function () { inp.focus(); }, 30);
     });
   }

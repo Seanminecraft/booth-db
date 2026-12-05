@@ -44,8 +44,14 @@
   var FID = /^[A-Za-z0-9_-]{20,}$/;
   function thumb(fid, cls) { if (!fid || !FID.test(fid)) return h('div', { class: (cls || 'th') + ' ph', text: '🏷️' }); return h('img', { class: cls || 'th', src: 'https://lh3.googleusercontent.com/d/' + fid + '=w480', alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' }); }
   function toast(msg) { var e = document.getElementById('toast'); e.textContent = msg; e.hidden = false; clearTimeout(toast._t); toast._t = setTimeout(function () { e.hidden = true; }, 3500); }
-  function modal(title, body) { var m = document.getElementById('modal'), b = clear(document.getElementById('mbody')); add(b, h('h3', { text: title })); add(b, body); m.hidden = false; return b; }
-  function closeModal() { document.getElementById('modal').hidden = true; clear(document.getElementById('mbody')); }
+  var modalDirty = false;
+  function modal(title, body) { var m = document.getElementById('modal'), b = clear(document.getElementById('mbody')); modalDirty = false; add(b, h('h3', { text: title })); add(b, body); m.hidden = false; return b; }
+  function closeModal(force) {
+    var m = document.getElementById('modal');
+    if (!m || m.hidden) { modalDirty = false; return true; }
+    if (force !== true && modalDirty && !confirm(t('discard_confirm'))) return false;
+    m.hidden = true; clear(document.getElementById('mbody')); modalDirty = false; return true;
+  }
   function confLabel(c) { return t('conf_' + (c || 'low')); }
   function gfg(muted) { var L = window.BOOTH_THEME && window.BOOTH_THEME.isLight(); return muted ? (L ? '#5d6b80' : '#b8c3d6') : (L ? '#1a2332' : '#e8eef7'); }
   function howLabel(s) { s = String(s || ''); return s.indexOf('同名') === 0 ? t('how_same') : s.indexOf('僅場次') === 0 ? t('how_log') : s.indexOf('關聯分析') === 0 ? t('how_link') : s; }
@@ -530,7 +536,7 @@
       h('p', { class: 'acts' }, h('button', { class: 'btn ghost', onclick: closeModal, text: t('cancel') }), sendBtn));
     var body = modal(t('claim_title') + '：' + name + '（' + id + '）', [h('p', { class: 'muted' }, t('claim_steps'), ' ', helpQ('claim')), status, codeBox, form, after]);
     pick('sns');
-    function done(d, m) { sent = true; clear(after); form.hidden = true; /* 送出後只留驗證碼、結果與提醒 */ var methodTxt = t({ sns: 'cm_sns', dm: 'cm_dm', discord: 'cm_dc' }[m] || 'cm_sns');
+    function done(d, m) { sent = true; modalDirty = false; clear(after); form.hidden = true; /* 送出後只留驗證碼、結果與提醒 */ var methodTxt = t({ sns: 'cm_sns', dm: 'cm_dm', discord: 'cm_dc' }[m] || 'cm_sns');
       add(after, [h('div', { class: 'note good claimdone' }, h('b', { text: '✅ ' + t('claim_done') }), h('div', { class: 'muted', text: t('claim_cur') + methodTxt })),
         h('div', { class: 'note warn claimremind', text: '⚠ ' + t('claim_remind') }),
         !backendAtLeast('2026-11-24-p5') ? h('div', { class: 'note', text: t('claim_old_backend') }) : null,
@@ -601,7 +607,7 @@
         var body;
         if (mode === 'split') { if (oldBackend || !canSplit) return; if (!pick.valid()) { msg.className = 'note bad'; msg.textContent = t('split_need'); return; } body = { action: 'report', a: id, kind: 'splitOwner', groups: pick.value(), note: note.value }; }
         else body = { action: 'report', a: id, b: other.value.trim(), kind: 'merge', note: note.value };
-        apiPost(body).then(function () { closeModal(); toast(mode === 'split' ? t('split_sent') : t('ok')); }).catch(function (e) { toast(e.message); }); }, text: t('submit') }))]);
+        apiPost(body).then(function () { closeModal(true); toast(mode === 'split' ? t('split_sent') : t('ok')); }).catch(function (e) { toast(e.message); }); }, text: t('submit') }))]);
     setMode(mode);
   }
   /** 站長：拆分攤主（核准攤主的拆分申請，或直接拆分）。分組可調整；即時向伺服器要預覽（每組搬幾列、場次、SNS、認領／待審核的影響）；核准後立即寫入，可在稽核紀錄整批復原。 */
@@ -633,12 +639,12 @@
         if (!plan || go.disabled) return; if (!rep && !note.value.trim()) { msg.className = 'note bad'; msg.textContent = '請寫下拆分原因（會記錄）。'; return; }
         go.disabled = true;
         adminCall({ action: 'admin.splitApply', ownerId: id, reportId: rep ? rep.id : '', groups: pick.value(), keep: keep, note: note.value.trim() }).then(function (r) {
-          S.index = null; try { sessionStorage.removeItem('bdb_index'); } catch (e) { } S.rel = null; OWNER_P = {}; closeModal();
+          S.index = null; try { sessionStorage.removeItem('bdb_index'); } catch (e) { } S.rel = null; OWNER_P = {}; closeModal(true);
           toast('已拆分：新攤主 ' + r.data.created.map(function (c) { return c.id; }).join('、') + '（搬移 ' + r.data.moved + ' 列）'); if (done) done(r.data); else route();
         }).catch(function (e) { go.disabled = false; msg.className = 'note bad'; msg.textContent = e.message; });
       });
       var rej = rep ? h('button', { class: 'btn ghost', 'data-reject': 1, text: '❌ 不拆分（結案）', onclick: function () {
-        adminCall({ action: 'admin.splitReject', reportId: rep.id, note: note.value.trim() }).then(function () { closeModal(); toast('已結案（沒有拆分）'); if (done) done(null); else route(); }).catch(function (e) { msg.className = 'note bad'; msg.textContent = e.message; }); } }) : null;
+        adminCall({ action: 'admin.splitReject', reportId: rep.id, note: note.value.trim() }).then(function () { closeModal(true); toast('已結案（沒有拆分）'); if (done) done(null); else route(); }).catch(function (e) { msg.className = 'note bad'; msg.textContent = e.message; }); } }) : null;
       modal('✂️ 拆分攤主（' + id + '）', [h('div', { class: 'note admx', text: '把被錯誤歸在一起的攤名分開：同一人放同一組，不同人放不同組。「保留」那組繼續使用 ' + id + '，其他組會得到新的攤主ID，並自動記為「無關」（之後不會再被自動關聯或誤合併）。每一格變更都有紀錄，可在後台「稽核紀錄」整批復原。' }),
         rep && rep.note ? h('div', { class: 'note', text: '回報說明：' + rep.note }) : null, pick.node, h('h4', { text: '預覽', style: 'margin:14px 0 6px' }), pv, note, msg, h('p', { class: 'acts' }, h('button', { class: 'btn ghost', onclick: closeModal, text: '取消' }), rej, go)]);
       refresh();
@@ -692,7 +698,7 @@
           return h('tr', null, h('td', { text: f }), h('td', { class: 'o', text: old[f] || '—' }), h('td', { class: 'n' }, r.ok ? (urls(r.value).length ? urls(r.value).map(function (u) { return h('div', null, h('b', { text: platOf(u) + ' ' }), hostOf(u), ' ', h('span', { class: 'muted', text: u })); }) : (r.value || '（清空）')) : h('span', { text: t('blocked') + '：' + r.block })),
             h('td', null, r.ok ? h('span', { class: 'conf ' + (r.risk >= 50 ? 'single' : r.risk >= 30 ? 'medium' : 'high'), text: t('risk') + ' ' + r.risk }) : null, r.sensitive ? h('div', { class: 'muted', text: t('sensitive') }) : null, (r.notes || []).length ? h('div', { class: 'muted', text: r.notes.join('；') }) : null)); });
         add(pv, h('table', { class: 't diff' }, h('thead', null, h('tr', null, h('th', { text: t('field') }), h('th', { text: t('old_v') }), h('th', { text: t('new_v') }), h('th', { text: t('risk') }))), h('tbody', null, rows)));
-        if (!blocked) add(pv, h('p', { class: 'acts' }, h('button', { class: 'btn', onclick: function (e) { e.target.disabled = true; onSubmit(ch).then(function (d) { clear(pv); add(pv, h('div', { class: 'note good', text: isAdmin ? '已寫入 ' + (d.applied || 0) + ' 欄' + (d.queued ? '，' + d.queued + ' 欄身分欄位等待第二位站長確認' : '') : d.applied ? t('sent_live', { a: d.applied, q: d.queued }) : t('sent_queue', { n: d.queued || 0 }) })); if (d.failed && d.failed.length) add(pv, h('div', { class: 'note bad', text: d.failed.join('；') })); }).catch(function (er) { e.target.disabled = false; add(pv, h('div', { class: 'note bad', text: er.message })); }); }, text: isAdmin ? '🛠 確認直接寫入' : t('confirm_submit') })));
+        if (!blocked) add(pv, h('p', { class: 'acts' }, h('button', { class: 'btn', onclick: function (e) { e.target.disabled = true; onSubmit(ch).then(function (d) { modalDirty = false; clear(pv); add(pv, h('div', { class: 'note good', text: isAdmin ? '已寫入 ' + (d.applied || 0) + ' 欄' + (d.queued ? '，' + d.queued + ' 欄身分欄位等待第二位站長確認' : '') : d.applied ? t('sent_live', { a: d.applied, q: d.queued }) : t('sent_queue', { n: d.queued || 0 }) })); if (d.failed && d.failed.length) add(pv, h('div', { class: 'note bad', text: d.failed.join('；') })); }).catch(function (er) { e.target.disabled = false; add(pv, h('div', { class: 'note bad', text: er.message })); }); }, text: isAdmin ? '🛠 確認直接寫入' : t('confirm_submit') })));
       }).catch(function (e) { add(pv, h('div', { class: 'note bad', text: e.message })); });
     });
     return [extra || null, wrap, h('p', { class: 'acts' }, btnPv), pv];
@@ -965,7 +971,7 @@
         : apiPost({ action: 'consign', ownerId: picked.id, event: evSel.value, days: days, proof: { host: hostIn.value, link: linkIn.value, note: noteIn.value } });
       req.then(function (j) {
         delete S.events[evSel.value];
-        closeModal();
+        closeModal(true);
         toast(isAdm ? t('consign_applied') : t('consign_queued'));
         route();
       }).catch(function (e) { toast(e.message); });
@@ -1009,8 +1015,8 @@
   function reauth(msg) {
     return new Promise(function (ok, no) {
       // 若重新登入前已有開著的表單（例如站長直接編輯），登入後把它放回去，讓結果顯示在原表單裡
-      var mEl = document.getElementById('modal'), mb = document.getElementById('mbody'), prev = mEl.hidden ? null : Array.prototype.slice.call(mb.childNodes);
-      var back = function () { if (prev) { clear(mb); prev.forEach(function (n) { mb.appendChild(n); }); mEl.hidden = false; } else closeModal(); };
+      var mEl = document.getElementById('modal'), mb = document.getElementById('mbody'), prev = mEl.hidden ? null : Array.prototype.slice.call(mb.childNodes), prevDirty = modalDirty;
+      var back = function () { if (prev) { clear(mb); prev.forEach(function (n) { mb.appendChild(n); }); mEl.hidden = false; modalDirty = prevDirty; } else closeModal(true); };
       var btn = h('div'), body = [h('div', { class: 'note warn', text: msg || '此操作需要重新登入' }), h('p', { class: 'muted', text: '重新登入後會自動繼續剛才的操作。' }), btn,
         h('p', { class: 'acts' }, h('button', { class: 'btn ghost', onclick: function () { back(); no(new Error('已取消')); }, text: t('cancel') }))];
       var done = function (tok) { apiPost({ action: 'login', idToken: tok }).then(function (j) { S.session = j.session; sessionStorage.setItem('bdb_session', j.session); S.me = j.me; back(); ok(); }).catch(function (e) { toast(e.message); }); };
@@ -1135,7 +1141,7 @@
   /* ADMIN_PLACEHOLDER */
   /* ---------- 路由 ---------- */
   function route() {
-    closeModal(); destroyNets(); var hs = location.hash.replace(/^#\/?/, ''), parts = hs.split('/').map(decodeURIComponent);
+    closeModal(true); destroyNets(); var hs = location.hash.replace(/^#\/?/, ''), parts = hs.split('/').map(decodeURIComponent);
     if (parts[0] === 'o' && /^C\d{5,}$/.test(parts[1] || '')) return viewOwner(parts[1]);
     if (parts[0] === 'events') return viewEvents(parts[1]);
     if (parts[0] === 'me') return viewMe();
@@ -1145,8 +1151,20 @@
     if (parts[0] === 'help') return viewHelp(parts[1]);
     return viewHome();
   }
-  document.getElementById('mclose').addEventListener('click', closeModal);
-  document.getElementById('modal').addEventListener('click', function (e) { if (e.target.id === 'modal') closeModal(); });
+  document.getElementById('mclose').addEventListener('click', function (e) { e.preventDefault(); closeModal(); });
+  document.getElementById('mbody').addEventListener('input', function () { modalDirty = true; });
+  document.getElementById('mbody').addEventListener('change', function () { modalDirty = true; });
+  document.getElementById('mbody').addEventListener('click', function (e) {
+    var x = e.target.closest ? e.target.closest('.chip, .sales-ed button') : null;
+    if (x) modalDirty = true;
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    var m = document.getElementById('modal');
+    if (!m || m.hidden) return;
+    e.preventDefault();
+    closeModal();
+  });
   window.addEventListener('hashchange', route);
   if (!API_OK) { var bn = document.getElementById('banner'); bn.hidden = false; bn.textContent = 'API_URL 尚未設定（assets/config.js）'; }
   applyI18n(); if (S.session) refreshMe().catch(function () { });
