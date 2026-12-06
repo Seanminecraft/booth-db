@@ -690,16 +690,25 @@
     updRef();
     var btnPv = h('button', { class: 'btn', type: 'button', text: t('preview') });
     btnPv.addEventListener('click', function () {
-      var ch = {}, old = {}; fields.forEach(function (f) { if (inputs[f].dirty === false || inputs[f].hiddenState) return; var v = inputs[f].value.trim(), cv = inputs[f].norm ? inputs[f].norm(current[f]) : String(current[f] || '').trim(); if (v !== cv) { ch[f] = v; old[f] = current[f] || ''; } });
-      clear(pv); if (!Object.keys(ch).length) { add(pv, h('div', { class: 'note', text: t('diff_none') })); return; }
+      var ch = {}, old = {};
+      try {
+        fields.forEach(function (f) { if (inputs[f].dirty === false || inputs[f].hiddenState) return; var v = String(inputs[f].value == null ? '' : inputs[f].value).trim(), cv = inputs[f].norm ? inputs[f].norm(current[f]) : String(current[f] || '').trim(); if (v !== cv) { ch[f] = v; old[f] = current[f] || ''; } });
+      } catch (err) { clear(pv); add(pv, h('div', { class: 'note bad', text: err.message || String(err) })); if (pv.scrollIntoView) pv.scrollIntoView({ block: 'nearest' }); return; }
+      clear(pv); if (!Object.keys(ch).length) { add(pv, h('div', { class: 'note', text: t('diff_none') })); if (pv.scrollIntoView) pv.scrollIntoView({ block: 'nearest' }); return; }
+      btnPv.disabled = true; add(pv, h('div', { class: 'note', 'data-pv-wait': 1, text: t('preview_wait') })); if (pv.scrollIntoView) pv.scrollIntoView({ block: 'nearest' });
       apiPost({ action: 'preview', changes: ch, old: old }).then(function (j) {
         var res = j.data, blocked = false;
         var rows = Object.keys(ch).map(function (f) { var r = res[f] || {}; if (!r.ok) blocked = true;
-          return h('tr', null, h('td', { text: f }), h('td', { class: 'o', text: old[f] || '—' }), h('td', { class: 'n' }, r.ok ? (urls(r.value).length ? urls(r.value).map(function (u) { return h('div', null, h('b', { text: platOf(u) + ' ' }), hostOf(u), ' ', h('span', { class: 'muted', text: u })); }) : (r.value || '（清空）')) : h('span', { text: t('blocked') + '：' + r.block })),
+          return h('tr', null, h('td', { text: f }), h('td', { class: 'o', text: old[f] || '—' }), h('td', { class: 'n' }, r.ok ? (urls(r.value).length ? urls(r.value).map(function (u) { return h('div', null, h('b', { text: platOf(u) + ' ' }), hostOf(u), ' ', h('span', { class: 'muted', text: u })); }) : (r.value || '（清空）')) : h('span', { text: t('blocked') + '：' + (r.block || t('err')) })),
             h('td', null, r.ok ? h('span', { class: 'conf ' + (r.risk >= 50 ? 'single' : r.risk >= 30 ? 'medium' : 'high'), text: t('risk') + ' ' + r.risk }) : null, r.sensitive ? h('div', { class: 'muted', text: t('sensitive') }) : null, (r.notes || []).length ? h('div', { class: 'muted', text: r.notes.join('；') }) : null)); });
-        add(pv, h('table', { class: 't diff' }, h('thead', null, h('tr', null, h('th', { text: t('field') }), h('th', { text: t('old_v') }), h('th', { text: t('new_v') }), h('th', { text: t('risk') }))), h('tbody', null, rows)));
-        if (!blocked) add(pv, h('p', { class: 'acts' }, h('button', { class: 'btn', type: 'button', onclick: function (e) { e.target.disabled = true; onSubmit(ch).then(function (d) { modalDirty = false; clear(pv); add(pv, h('div', { class: 'note good', text: isAdmin ? '已寫入 ' + (d.applied || 0) + ' 欄' + (d.queued ? '，' + d.queued + ' 欄身分欄位等待第二位站長確認' : '') : d.applied ? t('sent_live', { a: d.applied, q: d.queued }) : t('sent_queue', { n: d.queued || 0 }) })); if (d.failed && d.failed.length) add(pv, h('div', { class: 'note bad', text: d.failed.join('；') })); }).catch(function (er) { e.target.disabled = false; add(pv, h('div', { class: 'note bad', text: er.message })); }); }, text: isAdmin ? '🛠 確認直接寫入' : t('confirm_submit') })));
-      }).catch(function (e) { add(pv, h('div', { class: 'note bad', text: e.message })); });
+        clear(pv); add(pv, h('table', { class: 't diff' }, h('thead', null, h('tr', null, h('th', { text: t('field') }), h('th', { text: t('old_v') }), h('th', { text: t('new_v') }), h('th', { text: t('risk') }))), h('tbody', null, rows)));
+        if (blocked) add(pv, h('div', { class: 'note bad', text: t('preview_blocked') }));
+        if (!blocked) add(pv, h('p', { class: 'acts' }, h('button', { class: 'btn', type: 'button', onclick: function (e) {
+          var btn = e.currentTarget; btn.disabled = true; add(pv, h('div', { class: 'note', 'data-send-wait': 1, text: t('submit_wait') }));
+          Promise.resolve().then(function () { return onSubmit(ch); }).then(function (d) { modalDirty = false; clear(pv); var okMsg = isAdmin ? '已寫入 ' + (d.applied || 0) + ' 欄' + (d.queued ? '，' + d.queued + ' 欄身分欄位等待第二位站長確認' : '') : d.applied ? t('sent_live', { a: d.applied, q: d.queued }) : t('sent_queue', { n: d.queued || 0 }); add(pv, h('div', { class: 'note good', text: okMsg })); toast(okMsg); if (d.failed && d.failed.length) add(pv, h('div', { class: 'note bad', text: d.failed.join('；') })); }).catch(function (er) { btn.disabled = false; var m = pv.querySelector('[data-send-wait]'); if (m) m.parentNode.removeChild(m); add(pv, h('div', { class: 'note bad', text: er.message })); toast(er.message); });
+        }, text: isAdmin ? '🛠 確認直接寫入' : t('confirm_submit') })));
+        if (pv.scrollIntoView) pv.scrollIntoView({ block: 'nearest' });
+      }).catch(function (e) { clear(pv); add(pv, h('div', { class: 'note bad', text: e.message })); toast(e.message); if (pv.scrollIntoView) pv.scrollIntoView({ block: 'nearest' }); }).then(function () { btnPv.disabled = false; });
     });
     return [extra || null, wrap, tail || null, h('p', { class: 'acts' }, btnPv), pv];
   }
@@ -722,10 +731,10 @@
     out.legacy = legacy; return out;
   }
   function serSales(blocks) {
-    return blocks.map(function (x) {
-      if (x.k === 'item') { var c = (x.cat || '').trim(), v = (x.con || '').trim(); return c || v ? '💠' + c + '【' + v + '】' : ''; }
-      if (x.k === 'bundle') { var it = x.items.map(function (s) { return s.trim(); }).filter(Boolean); if (!x.name.trim() && !it.length) return ''; return ['💠' + x.name.trim()].concat(it.map(function (s, i) { return (i + 1) + '. ' + s; })).join('\n'); }
-      return (x.text || '').trim();
+    return (blocks || []).map(function (x) {
+      if (x.k === 'item') { var c = String(x.cat || '').trim(), v = String(x.con || '').trim(); return c || v ? '💠' + c + '【' + v + '】' : ''; }
+      if (x.k === 'bundle') { var it = (x.items || []).map(function (s) { return String(s || '').trim(); }).filter(Boolean), nm = String(x.name || '').trim(); if (!nm && !it.length) return ''; return ['💠' + nm].concat(it.map(function (s, i) { return (i + 1) + '. ' + s; })).join('\n'); }
+      return String(x.text || '').trim();
     }).filter(Boolean).join('\n');
   }
   /** 顯示用：單品一行、套組＝標題＋編號清單、其他文字原樣（全部 textContent）。 */
@@ -984,7 +993,7 @@
     var thumbIn = h('input', { class: 'in', placeholder: 'https://drive.google.com/file/d/…/view' }), tres = h('span', { class: 'muted' });
     var thumbBox = h('div', { class: 'card', style: 'margin:12px 0;padding:12px' }, h('div', { class: 'k' }, t('thumb_title'), ' ', helpQ('thumb')), thumbIn,
       h('p', { class: 'acts' }, tres, h('button', { class: 'btn ghost', type: 'button', onclick: function () { apiPost({ action: 'checkThumb', url: thumbIn.value }).then(function (j) { tres.textContent = j.status === 'PUBLIC' ? t('thumb_public') : j.status === 'BAD_LINK' ? t('thumb_bad') : t('thumb_not_public') + '（' + j.status + '）'; }).catch(function (e) { tres.textContent = e.message; }); }, text: t('thumb_check') }),
-        h('button', { class: 'btn', type: 'button', onclick: function () { apiPost({ action: 'thumb', ownerId: b.id, event: d.code, booth: b.name, boothNo: boothNoOf(b), url: thumbIn.value }).then(function (j) { tres.textContent = j.data.applied ? t('sent_live', { a: j.data.applied, q: j.data.queued }) : t('sent_queue', { n: j.data.queued }); }).catch(function (e) { tres.textContent = e.message; }); }, text: t('thumb_submit') })));
+        h('button', { class: 'btn', type: 'button', onclick: function (e) { var btn = e.currentTarget; btn.disabled = true; tres.textContent = t('submit_wait'); apiPost({ action: 'thumb', ownerId: b.id, event: d.code, booth: b.name, boothNo: boothNoOf(b), url: thumbIn.value }).then(function (j) { var msg = j.data && j.data.applied ? t('sent_live', { a: j.data.applied, q: j.data.queued }) : t('sent_queue', { n: (j.data && j.data.queued) || 0 }); tres.textContent = msg; toast(msg); }).catch(function (err) { tres.textContent = err.message; toast(err.message); }).then(function () { btn.disabled = false; }); }, text: t('thumb_submit') })));
     modal(t('fill_title') + '：' + d.code + ' ／ ' + b.name, fieldForm(EVENT_EDITABLE, b.fields, function (ch) {
       return apiPost({ action: 'eventfill', ownerId: b.id, event: d.code, booth: b.name, boothNo: boothNoOf(b), changes: ch }).then(function (j) { delete S.events[d.code]; return j.data; });
     }, h('div', { class: 'note ' + (d.mode === 'live' ? 'good' : 'warn'), text: d.mode === 'live' ? t('ev_mode_live') : t('ev_mode_queue') }), false, thumbBox));
