@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>攤位擺設模擬（3D 測試版）</title>
+<title>攤位擺設模擬</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;background:#f3f4f7;color:#222;-webkit-user-select:none;user-select:none}
@@ -87,7 +87,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 </head>
 <body>
 <header>
-  <h1>攤位擺設模擬（3D 測試版）</h1>
+  <h1>攤位擺設模擬</h1>
   <span id="dbWho" class="hidden"></span>
   <span id="saveState" title="進度會自動存在這台裝置的瀏覽器">自動儲存：開啟</span>
   <span class="sp"></span>
@@ -861,7 +861,7 @@ $("clothFit").onclick=function(){state.table.clothW=state.table.w;state.table.cl
 $("btnExport").onclick=function(){var out=JSON.parse(JSON.stringify(state));var blob=new Blob([JSON.stringify(out,null,2)],{type:"application/json"});var a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="攤位擺設3D_"+new Date().toISOString().slice(0,10)+".json";document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},500);};
 $("btnImport").onclick=function(){$("importFile").value="";$("importFile").click();};
 $("importFile").onchange=function(){var f=this.files&&this.files[0];if(!f)return;var rd=new FileReader();rd.onload=function(){try{var o=JSON.parse(rd.result);if(o.schema!==SCHEMA||!Array.isArray(o.items))throw 0;o.items.forEach(normalize);fixState(o);state=o;selId=null;buildTable();commit();setView(view==="free"?"front":view);toast("已匯入 "+o.items.length+" 個物品");}catch(e){toast("這個檔案不是攤位擺設 JSON");}};rd.readAsText(f);};
-$("btnReset").onclick=function(){if(confirm("確定要清空所有擺設嗎？（無法復原）")){var t=state.table;state=blankState();state.table=t;selId=null;commit();}};
+$("btnReset").onclick=function(){window.uiConfirm("確定要清空所有擺設嗎？（無法復原）",{danger:true}).then(function(ok){if(ok){var t=state.table;state=blankState();state.table=t;selId=null;commit();}});};
 
 function loop(){renderer.render(scene,camera);requestAnimationFrame(loop);}
 buildButtons();resize();buildTable();rebuildItems();renderPanels();renderClothForm();setView("front");setGzMode("all");loop();
@@ -889,14 +889,64 @@ header #dbWho,header #saveState{flex:0 1 auto;min-width:0;max-width:100%;white-s
 header button{position:relative;z-index:3;flex:0 0 auto;touch-action:manipulation}
 @media (max-width:900px){header .sp{flex-basis:100%;height:0}}
 
+#uiDlg,#uiNotice{position:fixed;inset:0;z-index:10000;background:rgba(20,28,42,.72);display:flex;align-items:center;justify-content:center;padding:16px}
+#uiNotice{z-index:10001}
+#uiDlg[hidden],#uiNotice[hidden]{display:none}
+#uiDlg .box,#uiNotice .box{background:#fff;color:#1a2332;border-radius:12px;max-width:420px;width:100%;padding:20px;box-shadow:0 8px 30px rgba(0,0,0,.3);max-height:90vh;overflow:auto}
+#uiDlg h2,#uiNotice h2{margin:0 0 8px;font-size:18px}
+#uiDlg p,#uiNotice p{margin:6px 0;line-height:1.6;white-space:pre-line}
+#uiDlg .btns,#uiNotice .btns{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;margin-top:14px}
+#uiDlg button,#uiNotice button{min-height:44px;min-width:96px;padding:8px 18px;font-size:16px;border-radius:8px;border:1px solid #2b6cb0;background:#2b6cb0;color:#fff;cursor:pointer;touch-action:manipulation}
+#uiDlg button.ghost{background:#fff;color:#2b6cb0}
+#uiDlg button.danger{background:#c92a2a;border-color:#c92a2a}
+#uiNotice label{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:15px;min-height:40px;cursor:pointer}
+#uiNotice input{width:22px;height:22px}
 #btnDbPublic{background:#2f9e44!important;border-color:#2f9e44!important}
 #dbPick select{font-size:15px;padding:6px;max-width:100%}
 .dbnote{font-size:12px;color:#5b6778}
 </style>
 <script src="assets/config.js"></script>
+<div id="uiDlg" hidden><div class="box" role="dialog" aria-modal="true" aria-labelledby="uiDlgTitle"><h2 id="uiDlgTitle"></h2><div id="uiDlgBody"></div><div class="btns"><button type="button" id="uiDlgCancel" class="ghost">取消</button><button type="button" id="uiDlgOk">確定</button></div></div></div>
+<div id="uiNotice" hidden><div class="box" role="dialog" aria-modal="true" aria-labelledby="uiNoticeTitle"><h2 id="uiNoticeTitle">開始前請先知道</h2><p>按「📤 匯出」或「🌐 公開」之前，你的擺設只會保存在這台裝置的瀏覽器裡，不會傳到其他地方。</p><p>按下「匯出」後，會存成只有你看得到的草稿；按「公開」後，之後的場地導覽才會顯示。</p><label><input type="checkbox" id="uiNoticeOff"> 不再提醒</label><div class="btns"><button type="button" id="uiNoticeOk">我知道了</button></div></div></div>
+<script>
+/* 頁面內視窗：取代 confirm / alert，讓頁面放在 Google 協作平台等嵌入框裡也能正常使用 */
+(function(){
+  var dlg=document.getElementById("uiDlg"), t=document.getElementById("uiDlgTitle"), b=document.getElementById("uiDlgBody"),
+      ok=document.getElementById("uiDlgOk"), cancel=document.getElementById("uiDlgCancel");
+  var queue=[], cur=null;
+  function esc(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+  function next(){
+    if (cur || !queue.length) return;
+    cur = queue.shift();
+    var o = cur.o || {};
+    t.textContent = o.title || (cur.confirm ? "請確認" : "提示");
+    b.innerHTML = "<p>" + esc(cur.msg) + "</p>";
+    cancel.hidden = !cur.confirm;
+    cancel.textContent = o.cancelText || "取消";
+    ok.textContent = o.okText || "確定";
+    ok.className = o.danger ? "danger" : "";
+    dlg.hidden = false;
+    setTimeout(function(){ try { ok.focus(); } catch(e){} }, 0);
+  }
+  function done(v){ if (!cur) return; var c = cur; cur = null; dlg.hidden = true; c.res(v); next(); }
+  ok.onclick = function(){ done(true); };
+  cancel.onclick = function(){ done(false); };
+  document.addEventListener("keydown", function(e){ if (cur && !dlg.hidden && e.key === "Escape") { e.preventDefault(); done(!cur.confirm); } });
+  window.uiConfirm = function(msg, o){ return new Promise(function(res){ queue.push({ msg: msg, o: o, confirm: true, res: res }); next(); }); };
+  window.uiAlert = function(msg, o){ return new Promise(function(res){ queue.push({ msg: msg, o: o, confirm: false, res: res }); next(); }); };
+  /* 進入時的提醒（勾選「不再提醒」後記在這台裝置的瀏覽器裡） */
+  var KEY = "boothLayoutNoticeOff", nt = document.getElementById("uiNotice");
+  var off = false; try { off = localStorage.getItem(KEY) === "1"; } catch(e){}
+  if (!off) nt.hidden = false;
+  document.getElementById("uiNoticeOk").onclick = function(){
+    if (document.getElementById("uiNoticeOff").checked) { try { localStorage.setItem(KEY, "1"); } catch(e){} }
+    nt.hidden = true;
+  };
+})();
+</script>
 <div id="dbGate" hidden><div class="box"><h2 id="dbGateTitle">攤位擺設模擬</h2><div id="dbGateBody"></div></div></div>
 <script>
-/* ===== 攤位資料庫串接（草稿）=====
+/* ===== 攤位資料庫串接 =====
  * 網址參數：?owner=攤主ID&event=場次代碼&booth=攤位號
  *   - 從「整理中場次」圖卡進入：三個參數都有
  *   - 從「攤主頁面」進入：只有 owner，頁面上選場次
@@ -1025,17 +1075,19 @@ header button{position:relative;z-index:3;flex:0 0 auto;touch-action:manipulatio
 
   /* ---------- 匯出／公開 ---------- */
   function saveToDb(mode){
-    if (!allowed) { alert("沒有權限儲存這個攤位"); return; }
+    if (!allowed) { window.uiAlert("沒有權限儲存這個攤位"); return; }
     var msg = mode === "public" ? "要把目前的擺設「公開」嗎？公開後，之後的 3D 場地導覽可以顯示這個攤位。" : "要把目前的擺設「匯出」成草稿存到攤位資料庫嗎？（只有你自己看得到，不會公開）";
-    if (!confirm(msg)) return;
+    window.uiConfirm(msg, { okText: mode === "public" ? "公開" : "匯出" }).then(function(yes){
+    if (!yes) return;
     bExp.disabled = bPub.disabled = true;
     buildPayload().then(function(data){
       return post({ action: "layout.save", mode: mode, ownerId: cur.owner, event: cur.event, boothNo: cur.booth, data: data });
     }).then(function(r){
-      alert((mode === "public" ? "已公開" : "已匯出草稿") + "（" + r.at + "）" + (PREVIEW ? "\n※ 本機預覽：只存在這個瀏覽器的假資料裡" : ""));
+      window.uiAlert((mode === "public" ? "已公開" : "已匯出草稿") + "（" + r.at + "）" + (PREVIEW ? "\n※ 本機預覽：只存在這個瀏覽器的假資料裡" : ""));
       setWho();
-    }).catch(function(e){ alert("儲存失敗：" + e.message); })
+    }).catch(function(e){ window.uiAlert("儲存失敗：" + e.message); })
       .then(function(){ bExp.disabled = bPub.disabled = false; });
+    });
   }
   function setWho(extra){
     who.classList.remove("hidden");
@@ -1062,7 +1114,8 @@ header button{position:relative;z-index:3;flex:0 0 auto;touch-action:manipulatio
     var localEmpty = !local.items || !local.items.length;
     if (c.draft && localEmpty) window.__booth.loadState(resolveDrive(c.draft));
     else if (c.draft && c.draft.meta && local.meta && Date.parse(c.draft.meta.updatedAt || 0) > Date.parse(local.meta.updatedAt || 0)) {
-      if (confirm("攤位資料庫裡的草稿比較新，要用它取代這台裝置上的擺設嗎？")) window.__booth.loadState(resolveDrive(c.draft));
+      var newer = c.draft;
+      window.uiConfirm("攤位資料庫裡的草稿比較新，要用它取代這台裝置上的擺設嗎？", { okText: "取代" }).then(function(yes){ if (yes) window.__booth.loadState(resolveDrive(newer)); });
     }
   }
   function start(){
