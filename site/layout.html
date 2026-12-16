@@ -187,6 +187,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
           <option value="full">整桌（180×60 cm）</option>
           <option value="custom">自訂尺寸</option>
         </select></div>
+      <p class="muted" id="tableLimitNote" hidden></p>
       <div class="row"><label>寬 cm</label><input type="number" id="tableW" min="30" max="400"><label>深 cm</label><input type="number" id="tableD" min="20" max="200"></div>
       <div class="row"><label>桌巾色</label><input type="color" id="tableColor"></div>
       <div class="row"><label><input type="checkbox" id="showNeighbors" checked> 顯示隔壁攤位</label></div>
@@ -766,7 +767,7 @@ function renderPanels(){renderList();renderTableForm();var it=getSel();show("noS
   $("pR18").checked=!!it.r18;$("pBg").checked=!!it.bgRemove;$("pTol").value=it.bgTol||40;show("tolRow",!!it.bgRemove);
   $("pClearImg").disabled=!it.img;$("pBg").disabled=!it.img;$("pFit").disabled=!it.img;
   Array.prototype.forEach.call($("shapeBtns").children,function(b){b.classList.toggle("on",b.dataset.shape===it.shape);b.disabled=(b.dataset.shape==="image"&&!it.img);});}
-function renderTableForm(){$("tablePreset").value=state.table.preset;$("tableW").value=state.table.w;$("tableD").value=state.table.d;$("tableColor").value=state.table.color;$("showNeighbors").checked=state.table.neighbors!==false;var c=state.table.preset==="custom";$("tableW").disabled=!c;$("tableD").disabled=!c;}
+function renderTableForm(){if(TABLE_LIMIT){renderTableLimit();$("tableColor").value=state.table.color;$("showNeighbors").checked=state.table.neighbors!==false;return;}$("tablePreset").value=state.table.preset;$("tableW").value=state.table.w;$("tableD").value=state.table.d;$("tableColor").value=state.table.color;$("showNeighbors").checked=state.table.neighbors!==false;var c=state.table.preset==="custom";$("tableW").disabled=!c;$("tableD").disabled=!c;}
 function upd(fn){var it=getSel();if(!it)return;fn(it,cat(it.type).kind);commit();}
 function hIsHt(k){return k==="backposter"||k==="tableposter"||k==="clothposter";}
 $("pLabel").oninput=function(){var v=this.value;var it=getSel();if(!it)return;it.label=v;save();rebuildItems();renderList();};
@@ -826,11 +827,23 @@ function applyBg(it,cb){if(!it.img){cb&&cb();return;}var im=new Image();im.onloa
   if(bb){if(!it.img.ratio0)it.img.ratio0=it.img.ratio;it.img.cut=bb.url;it.img.ratio=bb.ratio;var k2=cat(it.type).kind;if(hIsHt(k2))it.ht=+(it.w*bb.ratio).toFixed(1);else if(k2==="face")it.h=+(it.w*bb.ratio).toFixed(1);}
   cb&&cb();};im.src=it.img.src;}
 
+// ===== 桌子尺寸依攤數限制：1 攤＝半張桌子 90×60 cm，桌子固定為 90×攤數 × 60 cm =====
+var TABLE_LIMIT=null; // {n:攤數,w:桌寬}
+function boothCountFromNo(s){s=String(s==null?"":s).trim();if(!s)return 0;var m=0;s.split(/[\/／]/).forEach(function(day){var n=day.split(/[,，、]/).map(function(x){return x.trim();}).filter(function(x){return x&&x!=="—"&&x!=="-";}).length;if(n>m)m=n;});return m;}
+function setTableLimit(n){n=Math.max(1,Math.round(+n||1));TABLE_LIMIT={n:n,w:90*n};enforceTableLimit();}
+function enforceTableLimit(){if(!TABLE_LIMIT)return false;var tb=state.table,W=TABLE_LIMIT.w,D=60;if(Math.abs(tb.w-W)<.01&&Math.abs(tb.d-D)<.01){tb.preset=W===90?"half":(W===180?"full":"custom");renderTableLimit();return false;}
+  var dx=(W-tb.w)/2,dy=(D-tb.d)/2,sameW=tb.clothW==null||Math.abs(tb.clothW-tb.w)<.01,sameD=tb.clothD==null||Math.abs(tb.clothD-tb.d)<.01;
+  state.items.forEach(function(it){it.x=+(it.x+dx).toFixed(2);it.y=+(it.y+dy).toFixed(2);}); // 物品相對桌子中心的位置不變
+  tb.w=W;tb.d=D;if(sameW)tb.clothW=W;if(sameD)tb.clothD=D;tb.preset=W===90?"half":(W===180?"full":"custom");
+  buildTable();rebuildItems();renderPanels();renderClothForm();if(view!=="free")setView(view);save();renderTableLimit();return true;}
+function renderTableLimit(){if(!TABLE_LIMIT)return;var L=TABLE_LIMIT,note=$("tableLimitNote");note.hidden=false;note.textContent="你有 "+L.n+" 攤，桌子 "+L.w+"×60 cm（1 攤＝半張桌子 90×60 cm，桌子尺寸依攤數固定）。";
+  var sel=$("tablePreset");sel.innerHTML="";var o=document.createElement("option");o.value=state.table.preset;o.textContent=(L.n===1?"半桌":"攤數固定")+"（"+L.w+"×60 cm）";sel.appendChild(o);sel.value=o.value;sel.disabled=true;
+  $("tableW").value=state.table.w;$("tableD").value=state.table.d;$("tableW").disabled=true;$("tableD").disabled=true;}
 // ===== 桌子設定 =====
 function keepClothWithTable(ow,od,fn){var tb=state.table,same=(tb.clothW==null||Math.abs(tb.clothW-ow)<.01)&&(tb.clothD==null||Math.abs(tb.clothD-od)<.01);fn();if(same){tb.clothW=tb.w;tb.clothD=tb.d;}}
-$("tablePreset").onchange=function(){var v=this.value;keepClothWithTable(state.table.w,state.table.d,function(){state.table.preset=v;if(TABLE_PRESETS[v]){state.table.w=TABLE_PRESETS[v].w;state.table.d=TABLE_PRESETS[v].d;}});tableChanged();};
-$("tableW").onchange=function(){var v=Math.max(30,Math.min(400,+this.value||90));keepClothWithTable(state.table.w,state.table.d,function(){state.table.w=v;});tableChanged();};
-$("tableD").onchange=function(){var v=Math.max(20,Math.min(200,+this.value||60));keepClothWithTable(state.table.w,state.table.d,function(){state.table.d=v;});tableChanged();};
+$("tablePreset").onchange=function(){if(TABLE_LIMIT){renderTableLimit();return;}var v=this.value;keepClothWithTable(state.table.w,state.table.d,function(){state.table.preset=v;if(TABLE_PRESETS[v]){state.table.w=TABLE_PRESETS[v].w;state.table.d=TABLE_PRESETS[v].d;}});tableChanged();};
+$("tableW").onchange=function(){if(TABLE_LIMIT){renderTableLimit();return;}var v=Math.max(30,Math.min(400,+this.value||90));keepClothWithTable(state.table.w,state.table.d,function(){state.table.w=v;});tableChanged();};
+$("tableD").onchange=function(){if(TABLE_LIMIT){renderTableLimit();return;}var v=Math.max(20,Math.min(200,+this.value||60));keepClothWithTable(state.table.w,state.table.d,function(){state.table.d=v;});tableChanged();};
 $("tableColor").oninput=function(){state.table.color=this.value;tableChanged();};
 $("showNeighbors").onchange=function(){state.table.neighbors=this.checked;tableChanged();};
 function tableChanged(){buildTable();commit();renderClothForm();if(view!=="free")setView(view);}
@@ -860,7 +873,7 @@ $("clothFit").onclick=function(){state.table.clothW=state.table.w;state.table.cl
 // ===== 匯出／匯入（與 2D 版同格式 booth-layout/v1） =====
 $("btnExport").onclick=function(){var out=JSON.parse(JSON.stringify(state));var blob=new Blob([JSON.stringify(out,null,2)],{type:"application/json"});var a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="攤位擺設3D_"+new Date().toISOString().slice(0,10)+".json";document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},500);};
 $("btnImport").onclick=function(){$("importFile").value="";$("importFile").click();};
-$("importFile").onchange=function(){var f=this.files&&this.files[0];if(!f)return;var rd=new FileReader();rd.onload=function(){try{var o=JSON.parse(rd.result);if(o.schema!==SCHEMA||!Array.isArray(o.items))throw 0;o.items.forEach(normalize);fixState(o);state=o;selId=null;buildTable();commit();setView(view==="free"?"front":view);toast("已匯入 "+o.items.length+" 個物品");}catch(e){toast("這個檔案不是攤位擺設 JSON");}};rd.readAsText(f);};
+$("importFile").onchange=function(){var f=this.files&&this.files[0];if(!f)return;var rd=new FileReader();rd.onload=function(){try{var o=JSON.parse(rd.result);if(o.schema!==SCHEMA||!Array.isArray(o.items))throw 0;o.items.forEach(normalize);fixState(o);state=o;if(TABLE_LIMIT)enforceTableLimit();selId=null;buildTable();commit();setView(view==="free"?"front":view);toast("已匯入 "+o.items.length+" 個物品");}catch(e){toast("這個檔案不是攤位擺設 JSON");}};rd.readAsText(f);};
 $("btnReset").onclick=function(){window.uiConfirm("確定要清空所有擺設嗎？（無法復原）",{danger:true}).then(function(ok){if(ok){var t=state.table;state=blankState();state.table=t;selId=null;commit();}});};
 
 function loop(){renderer.render(scene,camera);requestAnimationFrame(loop);}
@@ -870,7 +883,7 @@ openIDB(function(){idbGet(function(json){
       if(a>=b){state=o;selId=null;buildTable();rebuildItems();renderPanels();renderClothForm();if(view!=="free")setView(view);}}}}catch(e){}
   saveNow();
 });});
-window.__booth={flush:function(){flushSave();},select:function(id){selId=id;renderPanels();updateSelHelper();updateGizmo();},sel:function(){return selId;},gizmo:function(){return gizmo;},gzMode:function(){return gzMode;},state:function(){return state;},loadState:function(o){o=fixState(o);if(!o)return false;state=o;selId=null;buildTable();rebuildItems();renderPanels();renderClothForm();if(view!=="free")setView(view);saveNow();return true;},setView:setView,view:function(){return view;},camera:camera,scene:scene,groups:function(){return groups;}};
+window.__booth={boothCountFromNo:boothCountFromNo,setTableLimit:setTableLimit,flush:function(){flushSave();},select:function(id){selId=id;renderPanels();updateSelHelper();updateGizmo();},sel:function(){return selId;},gizmo:function(){return gizmo;},gzMode:function(){return gzMode;},state:function(){return state;},loadState:function(o){o=fixState(o);if(!o)return false;state=o;if(TABLE_LIMIT){enforceTableLimit();}selId=null;buildTable();rebuildItems();renderPanels();renderClothForm();if(view!=="free")setView(view);saveNow();return true;},setView:setView,view:function(){return view;},camera:camera,scene:scene,groups:function(){return groups;}};
 })();
 </script>
 <style>
@@ -1106,10 +1119,34 @@ header button{position:relative;z-index:3;flex:0 0 auto;touch-action:manipulatio
       location.replace(location.pathname + "?owner=" + encodeURIComponent(b.ownerId) + "&event=" + encodeURIComponent(b.event) + "&booth=" + encodeURIComponent(b.boothNo) + (PREVIEW ? "&preview=1" : ""));
     };
   }
+  /* ---------- 攤數：優先用攤位資料庫公開的場次資料（每個社團一列，含第一天／第二天／第三天的攤位號），讀不到才從 boothNo 推算 ---------- */
+  function dayCount(v){ return String(v == null ? "" : v).split(/[,，、]/).map(function(x){ return x.trim(); }).filter(function(x){ return x && x !== "—" && x !== "-"; }).length; }
+  function rowBoothNo(b){ var a = []; [b.day1, b.day2, b.day3].forEach(function(x){ x = String(x == null ? "" : x).trim(); if (x && x !== "—" && a.indexOf(x) < 0) a.push(x); }); return a.join("／"); }
+  function rowCount(b){ return Math.max(dayCount(b.day1), dayCount(b.day2), dayCount(b.day3)); }
+  function eventRows(ev){
+    if (PREVIEW) return Promise.resolve(window.LAYOUT_FAKE_BOOTHS || null);
+    if (!API || !ev) return Promise.resolve(null);
+    var u = new URL(API, location.href); u.searchParams.set("action", "event"); u.searchParams.set("code", ev);
+    return fetch(u.href, { credentials: "omit" }).then(function(r){ return r.json(); }).then(function(j){ var d = j && j.data !== undefined ? j.data : j; return d && Array.isArray(d.booths) ? d.booths : null; }).catch(function(){ return null; });
+  }
+  function applyBoothLimit(c){
+    var fallback = Math.max(1, window.__booth.boothCountFromNo(c.boothNo));
+    eventRows(c.event).then(function(rows){
+      var n = 0;
+      if (rows) {
+        var mine = rows.filter(function(b){ return (b.ownerId || b.id) === c.ownerId && (!c.name || b.name === c.name); });
+        var hit = mine.filter(function(b){ return rowBoothNo(b) === c.boothNo; });
+        if (!hit.length) hit = mine;
+        hit.forEach(function(b){ n = Math.max(n, rowCount(b)); });
+      }
+      if (window.__booth && window.__booth.setTableLimit) window.__booth.setTableLimit(n || fallback);
+    });
+  }
   function enter(c){
     info = c; allowed = true; hideGate();
     bExp.classList.remove("hidden"); bPub.classList.remove("hidden");
     setWho(c.status ? ("狀態：" + c.status) : "");
+    applyBoothLimit(c);
     var local = window.__booth.state();
     var localEmpty = !local.items || !local.items.length;
     if (c.draft && localEmpty) window.__booth.loadState(resolveDrive(c.draft));
