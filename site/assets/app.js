@@ -241,6 +241,7 @@
             hidden && !o[5] ? h('div', { class: 'muted', text: '🖼 ' + t('thumb_hidden') }) : null),
           h('div', { class: 'acts' }, mine ? h('button', { class: 'btn', onclick: function () { editFlow(id); }, text: t('edit_mine') }) : pend ? h('button', { class: 'btn ghost', onclick: function () { claimFlow(id, o[1]); }, text: t(isPend ? 'claim_pending' : 'claim_draft') }) : h('button', { class: 'btn', onclick: function () { claimFlow(id, o[1]); }, text: t('is_me') }),
             (mine || me.admin) ? h('button', { class: 'btn consign-btn', onclick: function () { consignFlow({ ownerId: id, ownerName: o[1] || id, admin: !!me.admin && !mine }); }, text: t('consign_btn') }) : null,
+            mine ? h('a', { class: 'btn layout-btn', href: layoutUrl(id), text: '🪑 攤位擺設模擬' }) : null,
             h('button', { class: 'btn ghost', onclick: function () { reportFlow(id, d); }, text: t('report_wrong') }),
             me.admin ? h('button', { class: 'btn admx', onclick: function () { adminEditFlow(id); }, text: '🛠 站長直接編輯' }) : null,
             me.admin ? h('button', { class: 'btn admx', 'data-split': 1, onclick: function () { splitReview(id, null); }, text: '✂️ 站長直接拆分' }) : null)));
@@ -341,6 +342,8 @@
       }).catch(function (e) { clear(box); add(box, h('div', { class: 'card note bad', text: String(e.message || e) })); });
     }).catch(fail);
   }
+  function layoutBoothNo(b) { var a = []; [b.day1, b.day2, b.day3].forEach(function (x) { x = String(x || '').trim(); if (x && x !== '—' && a.indexOf(x) < 0) a.push(x); }); return a.join('／'); }
+  function layoutUrl(ownerId, ev, boothNo) { return 'layout.html?owner=' + encodeURIComponent(ownerId) + (ev ? '&event=' + encodeURIComponent(ev) : '') + (boothNo ? '&booth=' + encodeURIComponent(boothNo) : '') + (window.BOOTH_LAYOUT_PREVIEW ? '&preview=1' : ''); }
   function boothCard(d, b, mine, isAdm) {
     var f = b.fields, links = [];
     Object.keys(f).forEach(function (k) { if (TEXT_FIELDS.indexOf(k) < 0) urls(f[k]).forEach(function (u) { if (links.indexOf(u) < 0) links.push(u); }); });
@@ -351,6 +354,7 @@
       links.length ? h('div', { class: 'sns', style: 'margin-top:6px' }, links.slice(0, 10).map(snsLink)) : null,
       h('div', { class: 'acts', style: 'margin-top:8px' }, b.id ? h('a', { class: 'btn ghost', href: '#/o/' + b.id, text: t('ev_open_owner') }) : null,
         mine ? h('button', { class: 'btn', onclick: function () { fillFlow(d, b); }, text: t('ev_fill_mine') }) : null,
+        mine ? h('a', { class: 'btn layout-btn', href: layoutUrl(b.id, d.code, layoutBoothNo(b)), text: '🪑 攤位擺設' }) : null,
         isAdm ? h('button', { class: 'btn admx', onclick: function () { adminFillFlow(d, b); }, text: '🛠 站長編輯' }) : null));
   }
 
