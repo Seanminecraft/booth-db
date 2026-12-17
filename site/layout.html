@@ -394,7 +394,10 @@ function buildTable(){
 // ----- 貼圖 -----
 var texCache=new Map(),imgCache=new Map();
 function loadImg(src,cb){var e=imgCache.get(src);if(e){if(e.complete&&e.naturalWidth)cb&&cb(e);else if(cb)e.addEventListener("load",function(){cb(e);});return e;}
-  e=new Image();imgCache.set(src,e);e.onload=function(){cb&&cb(e);};e.src=src;return e;}
+  e=new Image();imgCache.set(src,e);e.onload=function(){cb&&cb(e);};if(/^https?:/i.test(driveCorsUrl(src))){e.crossOrigin="anonymous";e.onerror=function(){var fb=driveFallbackUrl(src);if(fb&&!e._fb){e._fb=true;e.src=fb;}else if(cb)cb(e);};}e.src=driveCorsUrl(src);return e;}
+function driveIdOf(u){if(!u)return null;var m=/^drive:([\w-]+)/.exec(u)||/lh3\.googleusercontent\.com\/d\/([\w-]+)/.exec(u)||/drive\.google\.com\/(?:thumbnail|uc|open)\?(?:[^#]*&)?id=([\w-]+)/.exec(u)||/drive\.google\.com\/file\/d\/([\w-]+)/.exec(u);return m?m[1]:null;}
+function driveCorsUrl(u){var id=driveIdOf(u);return id?"https://lh3.googleusercontent.com/d/"+id+"=w1000":u;}
+function driveFallbackUrl(u){var id=driveIdOf(u);if(!id)return null;return /lh3\.googleusercontent\.com/.test(u)?"https://drive.google.com/thumbnail?id="+id+"&sz=w1000":"https://lh3.googleusercontent.com/d/"+id;}
 function imgTex(src){var t=texCache.get(src);if(t)return t;var im=loadImg(src,function(){t.needsUpdate=true;});t=new T.Texture(im);t.colorSpace=T.SRGBColorSpace;t.anisotropy=4;if(im.complete&&im.naturalWidth)t.needsUpdate=true;texCache.set(src,t);return t;}
 function labelTex(it,w,h){var key="lbl|"+it.color+"|"+it.label+"|"+(it.qty||"")+"|"+Math.round(w*10)+"x"+Math.round(h*10);var t=texCache.get(key);if(t)return t;
   var k=256/Math.max(w,h),cw=Math.max(32,Math.round(w*k)),ch=Math.max(32,Math.round(h*k));var c=document.createElement("canvas");c.width=cw;c.height=ch;var x=c.getContext("2d");
