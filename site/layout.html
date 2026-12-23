@@ -17,6 +17,9 @@ button:disabled{opacity:.45}
 button.pri{background:#3867d6;color:#fff;border-color:#3867d6}
 button.dan{background:#fff0f0;color:#b3261e;border-color:#f0b4b0}
 header button{background:#ffffff18;color:#fff;border-color:#ffffff55}
+header button.histBtn{padding:8px 10px;white-space:nowrap}
+header button:disabled{opacity:.35;cursor:default}
+@media (max-width:600px){header button.histBtn{padding:6px 8px;font-size:14px}}
 main{display:flex;gap:10px;padding:10px;align-items:flex-start}
 #left{width:230px;flex:none}
 #center{flex:1;min-width:0}
@@ -91,6 +94,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   <span id="dbWho" class="hidden"></span>
   <span id="saveState" title="進度會自動存在這台裝置的瀏覽器">自動儲存：開啟</span>
   <span class="sp"></span>
+  <button id="btnUndo" class="histBtn" title="復原 (Ctrl+Z)" disabled>↩ 復原</button>
+  <button id="btnRedo" class="histBtn" title="重做 (Ctrl+Y)" disabled>↪ 重做</button>
   <button id="btnExport">匯出 JSON</button>
   <button id="btnImport">匯入 JSON</button>
   <button id="btnReset">清空重來</button>
@@ -296,8 +301,76 @@ function saveNow(){
   if(!idb&&!lsOK){setSaveState("失敗");}
 }
 // 變更後立刻儲存（用很短的延遲合併同一瞬間的多次變更）
-function save(){dirty=true;setSaveState("儲存中…");clearTimeout(saveTimer);saveTimer=setTimeout(saveNow,60);}
+function save(){histTouch();dirty=true;setSaveState("儲存中…");clearTimeout(saveTimer);saveTimer=setTimeout(saveNow,60);}
 function flushSave(){if(dirty||saveTimer)saveNow();}
+
+// ===== 復原／重做（Undo／Redo）：記錄每次變更前的 state 快照，最多 50 步 =====
+var histGesture=0, histLastGesture=-1, histGesSel=null;
+var HIST_MAX=50, undoStack=[], redoStack=[], histBase=null, histPrevSel=null, histApplying=false, histPending=null, histTimer=null, histLastT=0;
+function histSnap(){try{var o=JSON.parse(JSON.stringify(state));if(o.meta)o.meta.updatedAt="";return JSON.stringify(o);}catch(e){return null;}}
+function histBtns(){var u=$("btnUndo"),r=$("btnRedo");if(u)u.disabled=!undoStack.length;if(r)r.disabled=!redoStack.length;}
+function histReset(){clearTimeout(histTimer);histPending=null;undoStack=[];redoStack=[];histBase=histSnap();histPrevSel=selId;histBtns();}
+function histTrim(){while(undoStack.length>HIST_MAX)undoStack.shift();}
+// 連續操作（拖曳、滑桿、打字）進行中先暫存「操作前快照」，結束時才記成 1 步
+function histHold(){if(histApplying)return;histFlushPending();if(!histPending)histPending={snap:histSnap(),sel:selId};}
+function histRelease(){if(!histPending)return;var p=histPending;histPending=null;var cur=histSnap();
+  if(cur!==null&&p.snap!==null&&cur!==p.snap){undoStack.push(p);histTrim();redoStack=[];}histBase=cur;histPrevSel=selId;histBtns();}
+function histFlushPending(){if(histPending){clearTimeout(histTimer);histRelease();}}
+// 由 save() 呼叫：判斷這次變更屬於哪一種操作並記錄
+function histTouch(){
+  if(histApplying)return;
+  var cur=histSnap();if(cur===null)return;
+  if(histBase===null){histBase=cur;histPrevSel=selId;return;}
+  if(histPending){clearTimeout(histTimer);histTimer=setTimeout(histRelease,450);return;}
+  if(cur===histBase)return;
+  var now=Date.now(),ae=document.activeElement,typing=!!(ae&&ae.tagName==="INPUT"&&/^(text|number|search|url|tel|email|password|)$/.test(ae.type||""));
+  if(drag&&(drag.kind==="item"||drag.kind==="gizmo")){histPending={snap:histBase,sel:histGesSel};} // 拖曳中：等放開再記
+  else if(typing){ // 打字：停頓 450ms 或離開輸入框時合併成 1 步
+    histPending={snap:histBase,sel:histGesSel};clearTimeout(histTimer);histTimer=setTimeout(histRelease,450);}
+  else if(histGesture===histLastGesture&&histLastGesture>=0){histLastT=now;histBase=cur;histBtns();return;} // 同一次操作的後續變更（例如去背完成）：不另記一步
+  else{undoStack.push({snap:histBase,sel:histGesSel});histTrim();redoStack=[];}
+  histLastGesture=histGesture;histLastT=now;histBase=cur;histPrevSel=selId;histBtns();
+}
+function histApply(entry){
+  var o=null;try{o=fixState(JSON.parse(entry.snap));}catch(e){}
+  if(!o)return;
+  histApplying=true;
+  try{
+    state=o;
+    if(TABLE_LIMIT)enforceTableLimit();
+    selId=(entry.sel&&state.items.some(function(i){return i.id===entry.sel;}))?entry.sel:null;
+    buildTable();rebuildItems();renderPanels();renderClothForm();updateSelHelper();updateGizmo();
+    if(view!=="free")setView(view);
+    saveNow();
+  }finally{histApplying=false;}
+  histBase=histSnap();histPrevSel=selId;histLastT=0;histBtns();
+}
+var histCurSel=null;
+function undo(){histFlushPending();if(!undoStack.length)return;var e=undoStack.pop();histCurSel=selId;
+  redoStack.push({snap:histSnap(),sel:selId});histApply(e);toast("已復原");}
+function redo(){histFlushPending();if(!redoStack.length)return;var e=redoStack.pop();histCurSel=selId;
+  undoStack.push({snap:histSnap(),sel:selId});histTrim();histApply(e);toast("已重做");}
+$("btnUndo").onclick=function(){undo();};
+$("btnRedo").onclick=function(){redo();};
+// 滑桿／顏色／輸入框：在操作開始前記下狀態
+(function(){
+  function isField(t){return t&&(t.tagName==="INPUT"||t.tagName==="TEXTAREA"||t.tagName==="SELECT"||t.isContentEditable);}
+  function continuous(t){if(!t||t.tagName!=="INPUT")return t&&t.tagName==="TEXTAREA";var ty=(t.type||"").toLowerCase();return ty==="range"||ty==="color"||/^(text|number|search|url|tel|email|password|)$/.test(ty);}
+  document.addEventListener("pointerdown",function(e){histGesture++;histGesSel=selId;var t=e.target;if(t&&t.closest&&t.closest("#btnUndo,#btnRedo"))return;
+    if(continuous(t))histHold();else if(!isField(t))histFlushPending();},true);
+  document.addEventListener("focusin",function(e){if(continuous(e.target))histHold();},true);
+  function endField(e){if(continuous(e.target)){clearTimeout(histTimer);histRelease();}}
+  document.addEventListener("focusout",endField,true);
+  document.addEventListener("change",endField,true);
+  ["pointerup","pointercancel"].forEach(function(ev){window.addEventListener(ev,function(){setTimeout(function(){if(histPending&&!(drag&&(drag.kind==="item"||drag.kind==="gizmo"))){clearTimeout(histTimer);histRelease();}},0);},true);});
+  document.addEventListener("keydown",function(e){histGesture++;histGesSel=selId;
+    if(!(e.ctrlKey||e.metaKey)||e.altKey)return;
+    var t=e.target;if(isField(t))return; // 輸入框內交給瀏覽器原生文字復原
+    var k=(e.key||"").toLowerCase();
+    if(k==="z"&&!e.shiftKey){e.preventDefault();undo();}
+    else if(k==="y"||(k==="z"&&e.shiftKey)){e.preventDefault();redo();}
+  });
+})();
 window.addEventListener("pagehide",flushSave);
 window.addEventListener("beforeunload",flushSave);
 document.addEventListener("visibilitychange",function(){if(document.visibilityState==="hidden")flushSave();});
@@ -770,6 +843,8 @@ function up(e){ptrs.delete(e.pointerId);if(ptrs.size<2)pinch=null;if(!drag)retur
   if(d.kind==="gizmo"){gzTip(null);if(d.moved)commit();return;}
   if(d.kind==="item"&&d.moved){commit();}else if(d.kind==="cam"&&!d.moved&&selId){selId=null;renderPanels();updateSelHelper();updateGizmo();gzTip(null);}}
 canvas.addEventListener("pointerup",up);canvas.addEventListener("pointercancel",up);
+function histDragEnd(){setTimeout(function(){if(histPending&&!drag){clearTimeout(histTimer);histRelease();}},0);}
+canvas.addEventListener("pointerup",histDragEnd);canvas.addEventListener("pointercancel",histDragEnd);
 canvas.addEventListener("wheel",function(e){e.preventDefault();if(view!=="free"){view="free";startOrbit();markView();}orbit.r=Math.max(40,Math.min(900,orbit.r*(1+e.deltaY*.001)));applyOrbit();},{passive:false});
 
 // ===== 新增、面板 =====
@@ -886,7 +961,7 @@ function enforceTableLimit(){if(!TABLE_LIMIT)return false;var tb=state.table,W=T
   var dx=(W-tb.w)/2,dy=(D-tb.d)/2,sameW=tb.clothW==null||Math.abs(tb.clothW-tb.w)<.01,sameD=tb.clothD==null||Math.abs(tb.clothD-tb.d)<.01;
   state.items.forEach(function(it){it.x=+(it.x+dx).toFixed(2);it.y=+(it.y+dy).toFixed(2);}); // 物品相對桌子中心的位置不變
   tb.w=W;tb.d=D;if(sameW)tb.clothW=W;if(sameD)tb.clothD=D;tb.preset=W===90?"half":(W===180?"full":"custom");
-  buildTable();rebuildItems();renderPanels();renderClothForm();if(view!=="free")setView(view);save();renderTableLimit();return true;}
+  buildTable();rebuildItems();renderPanels();renderClothForm();if(view!=="free")setView(view);save();renderTableLimit();if(!histApplying&&!histPending&&!undoStack.length&&!redoStack.length)histReset();return true;}
 function renderTableLimit(){if(!TABLE_LIMIT)return;var L=TABLE_LIMIT,note=$("tableLimitNote");note.hidden=false;note.textContent="你有 "+L.n+" 攤，桌子 "+L.w+"×60 cm（1 攤＝半張桌子 90×60 cm，桌子尺寸依攤數固定）。";
   var sel=$("tablePreset");sel.innerHTML="";var o=document.createElement("option");o.value=state.table.preset;o.textContent=(L.n===1?"半桌":"攤數固定")+"（"+L.w+"×60 cm）";sel.appendChild(o);sel.value=o.value;sel.disabled=true;
   $("tableW").value=state.table.w;$("tableD").value=state.table.d;$("tableW").disabled=true;$("tableD").disabled=true;}
@@ -925,16 +1000,18 @@ $("clothFit").onclick=function(){state.table.clothW=state.table.w;state.table.cl
 $("btnExport").onclick=function(){var out=JSON.parse(JSON.stringify(state));var blob=new Blob([JSON.stringify(out,null,2)],{type:"application/json"});var a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="攤位擺設3D_"+new Date().toISOString().slice(0,10)+".json";document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},500);};
 $("btnImport").onclick=function(){$("importFile").value="";$("importFile").click();};
 $("importFile").onchange=function(){var f=this.files&&this.files[0];if(!f)return;var rd=new FileReader();rd.onload=function(){try{var o=JSON.parse(rd.result);if(o.schema!==SCHEMA||!Array.isArray(o.items))throw 0;o.items.forEach(normalize);fixState(o);state=o;if(TABLE_LIMIT)enforceTableLimit();selId=null;buildTable();commit();setView(view==="free"?"front":view);toast("已匯入 "+o.items.length+" 個物品");}catch(e){toast("這個檔案不是攤位擺設 JSON");}};rd.readAsText(f);};
-$("btnReset").onclick=function(){window.uiConfirm("確定要清空所有擺設嗎？（無法復原）",{danger:true}).then(function(ok){if(ok){var t=state.table;state=blankState();state.table=t;selId=null;commit();}});};
+$("btnReset").onclick=function(){window.uiConfirm("確定要清空所有擺設嗎？（可用「↩ 復原」救回）",{danger:true}).then(function(ok){if(ok){var t=state.table;state=blankState();state.table=t;selId=null;commit();}});};
 
 function loop(){renderer.render(scene,camera);requestAnimationFrame(loop);}
 buildButtons();resize();buildTable();rebuildItems();renderPanels();renderClothForm();setView("front");setGzMode("all");loop();
+histReset();
 openIDB(function(){idbGet(function(json){
   try{if(json){var o=fixState(JSON.parse(json));if(o){var a=Date.parse(o.meta&&o.meta.updatedAt||0)||0,b=Date.parse(state.meta&&state.meta.updatedAt||0)||0;
       if(a>=b){state=o;selId=null;buildTable();rebuildItems();renderPanels();renderClothForm();if(view!=="free")setView(view);}}}}catch(e){}
+  histReset();
   saveNow();
 });});
-window.__booth={boothCountFromNo:boothCountFromNo,setTableLimit:setTableLimit,flush:function(){flushSave();},select:function(id){selId=id;renderPanels();updateSelHelper();updateGizmo();},sel:function(){return selId;},gizmo:function(){return gizmo;},gzMode:function(){return gzMode;},state:function(){return state;},loadState:function(o){o=fixState(o);if(!o)return false;state=o;if(TABLE_LIMIT){enforceTableLimit();}selId=null;buildTable();rebuildItems();renderPanels();renderClothForm();if(view!=="free")setView(view);saveNow();return true;},setView:setView,view:function(){return view;},camera:camera,scene:scene,groups:function(){return groups;}};
+window.__booth={boothCountFromNo:boothCountFromNo,setTableLimit:setTableLimit,flush:function(){flushSave();},select:function(id){selId=id;renderPanels();updateSelHelper();updateGizmo();},sel:function(){return selId;},gizmo:function(){return gizmo;},gzMode:function(){return gzMode;},state:function(){return state;},loadState:function(o){o=fixState(o);if(!o)return false;state=o;if(TABLE_LIMIT){enforceTableLimit();}selId=null;buildTable();rebuildItems();renderPanels();renderClothForm();if(view!=="free")setView(view);saveNow();histReset();return true;},setView:setView,view:function(){return view;},camera:camera,scene:scene,groups:function(){return groups;}};
 })();
 </script>
 <style>
