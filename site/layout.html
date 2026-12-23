@@ -133,7 +133,11 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       <div id="tabProps">
       <p class="muted" id="noSel">先點選一個物品，或從左邊新增。</p>
       <div id="propBody" class="hidden">
-        <div class="row"><label>名稱</label><input type="text" id="pLabel"></div>
+        <div class="row"><label>商品名稱</label><input type="text" id="pLabel" maxlength="60" placeholder="選填"></div>
+        <div class="row"><label>價格</label><input type="text" id="pPrice" maxlength="20" placeholder="例如 150 或 免費"></div>
+        <div class="row"><label>通販網址</label><input type="url" id="pShop" maxlength="500" placeholder="https://..."></div>
+        <p class="muted" id="pShopErr" style="color:#c92a2a" hidden>請輸入 http:// 或 https:// 開頭的網址</p>
+        <p class="muted">商品名稱、價格、通販網址都是選填。攤位擺設公開後，在 3D 導覽點這個商品靠近看時會顯示。</p>
         <div class="row"><label>種類</label><span id="pType" class="muted"></span></div>
         <div id="shapeSec">
           <h3>形狀</h3>
@@ -752,6 +756,7 @@ function renderList(){var L=$("list");L.innerHTML="";state.items.slice().sort(fu
 function show(id,on){$(id).classList.toggle("hidden",!on);}
 function renderPanels(){renderList();renderTableForm();var it=getSel();show("noSel",!it);show("propBody",!!it);if(!it)return;var c=cat(it.type),k=c.kind;
   $("pLabel").value=it.label;$("pType").textContent=c.name;
+  $("pPrice").value=it.price!=null?String(it.price):"";$("pShop").value=it.shopUrl||"";shopErr();
   var shapeOK=(k==="face"||k==="box"||k==="backposter"||k==="tableposter"||k==="clothposter");show("shapeSec",shapeOK);show("shapeFixed",!shapeOK);
   var imgOK=(k!=="rack"&&k!=="tiered"&&k!=="cointray");show("imgSec",imgOK);
   show("poseRow",k==="face");if(k==="face")$("pPose").value=it.pose;
@@ -774,6 +779,10 @@ function renderTableForm(){if(TABLE_LIMIT){renderTableLimit();$("tableColor").va
 function upd(fn){var it=getSel();if(!it)return;fn(it,cat(it.type).kind);commit();}
 function hIsHt(k){return k==="backposter"||k==="tableposter"||k==="clothposter";}
 $("pLabel").oninput=function(){var v=this.value;var it=getSel();if(!it)return;it.label=v;save();rebuildItems();renderList();};
+function shopOK(u){return /^https?:\/\//i.test(String(u||"").trim());}
+function shopErr(){var v=$("pShop").value.trim();$("pShopErr").hidden=!(v&&!shopOK(v));}
+$("pPrice").oninput=function(){var v=this.value.slice(0,20).trim();var it=getSel();if(!it)return;if(v)it.price=v;else delete it.price;save();};
+$("pShop").oninput=function(){var v=this.value.slice(0,500).trim();var it=getSel();if(!it)return;if(v&&shopOK(v))it.shopUrl=v;else delete it.shopUrl;shopErr();save();};
 $("pPose").onchange=function(){var v=this.value;upd(function(it){it.pose=v;});};
 $("pW").onchange=function(){var v=+this.value;upd(function(it,k){if(v>0){var key=hIsHt(k)?"ht":"h";if(it.lockRatio||it.shape==="image")it[key]=+(it[key]*v/it.w).toFixed(1);it.w=v;}});};
 $("pH").onchange=function(){var v=+this.value;upd(function(it,k){if(v>0){var key=hIsHt(k)?"ht":"h";if(it.lockRatio||it.shape==="image")it.w=+(it.w*v/it[key]).toFixed(1);it[key]=v;}});};
