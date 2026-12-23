@@ -444,8 +444,18 @@ function buildTable(){
 
 // ----- 貼圖 -----
 var texCache=new Map(),imgCache=new Map();
-function loadImg(src,cb){var e=imgCache.get(src);if(e){if(e.complete&&e.naturalWidth)cb&&cb(e);else if(cb)e.addEventListener("load",function(){cb(e);});return e;}
-  e=new Image();imgCache.set(src,e);e.onload=function(){cb&&cb(e);};if(/^https?:/i.test(driveCorsUrl(src))){e.crossOrigin="anonymous";e.onerror=function(){var fb=driveFallbackUrl(src);if(fb&&!e._fb){e._fb=true;e.src=fb;}else if(cb)cb(e);};}e.src=driveCorsUrl(src);return e;}
+function loadImg(src,cb){var e=imgCache.get(src);if(e){if(cb){if((e.complete&&e.naturalWidth)||e._failed)cb(e);else e._cbs.push(cb);}return e;}
+  e=new Image();e._cbs=cb?[cb]:[];imgCache.set(src,e);
+  var done=function(){var a=e._cbs;e._cbs=[];for(var i=0;i<a.length;i++){try{a[i](e);}catch(x){console.warn(x);}}};
+  e.onload=function(){done();};
+  var url=driveCorsUrl(src);
+  if(/^https?:/i.test(url)){e.crossOrigin="anonymous";e.onerror=function(){
+    var fb=driveFallbackUrl(src);
+    if(fb&&!e._fb){e._fb=true;e.src=fb;return;}
+    if(!e._bust){e._bust=true;e.crossOrigin="anonymous";e.src=url+(url.indexOf("?")>=0?"&":"?")+"_r="+Date.now();return;}
+    e._failed=true;done();};}
+  else{e.onerror=function(){e._failed=true;done();};}
+  e.src=url;return e;}
 function driveIdOf(u){if(!u)return null;var m=/^drive:([\w-]+)/.exec(u)||/lh3\.googleusercontent\.com\/d\/([\w-]+)/.exec(u)||/drive\.google\.com\/(?:thumbnail|uc|open)\?(?:[^#]*&)?id=([\w-]+)/.exec(u)||/drive\.google\.com\/file\/d\/([\w-]+)/.exec(u);return m?m[1]:null;}
 function driveCorsUrl(u){var id=driveIdOf(u);return id?"https://lh3.googleusercontent.com/d/"+id+"=w1000":u;}
 function driveFallbackUrl(u){var id=driveIdOf(u);if(!id)return null;return /lh3\.googleusercontent\.com/.test(u)?"https://drive.google.com/thumbnail?id="+id+"&sz=w1000":"https://lh3.googleusercontent.com/d/"+id;}
@@ -463,6 +473,9 @@ function srcOf(it){return it.img?(it.bgRemove&&it.img.cut?it.img.cut:it.img.src)
 var contourCache=new Map();
 function contourOf(src){
   if(contourCache.has(src))return contourCache.get(src);
+  try{return contourCalc(src);}catch(err){console.warn("contour failed",err);contourCache.set(src,null);return null;}
+}
+function contourCalc(src){
   var im=imgCache.get(src)||loadImg(src);
   if(!(im.complete&&im.naturalWidth)){if(!im._waitContour){im._waitContour=true;im.addEventListener("load",function(){setTimeout(rebuildItems,0);});}return null;}
   var N=96,k=N/Math.max(im.naturalWidth,im.naturalHeight),W=Math.max(4,Math.round(im.naturalWidth*k)),H=Math.max(4,Math.round(im.naturalHeight*k));
