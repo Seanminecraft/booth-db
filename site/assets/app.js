@@ -58,17 +58,28 @@
   function uniqNames(list) { var seen = {}, out = []; (list || []).forEach(function (v) { var k = nk(v); if (k && !seen[k]) { seen[k] = 1; out.push(String(v).trim()); } }); return out; }
 
   /* ---------- API ---------- */
-  function apiGet(params) {
+  /* 連線失敗（被廣告／隱私阻擋外掛擋住、網路受限等）：瀏覽器只會丟出 Failed to fetch／NetworkError／Load failed */
+  function isNetErr(e) { if (!e) return false; if (e.netFail) return true; var m = String(e.message || e); return /failed to fetch|networkerror|network error|load failed|network request failed|err_(blocked|internet|connection|network|name_not_resolved|timed_out|address_unreachable)/i.test(m); }
+  function netErr(e) { var x = new Error(t('net_fail')); x.netFail = true; x.cause = e; return x; }
+  function errMsg(e) { return isNetErr(e) ? t('net_fail') : String((e && e.message) || e || ''); }
+  function apiGetOnce(params) {
     if (!API_OK) return Promise.reject(new Error('API_URL 尚未設定'));
     var u = new URL(API, location.href); Object.keys(params).forEach(function (k) { u.searchParams.set(k, params[k]); });
     return fetch(u.href, { method: 'GET', credentials: 'omit' }).then(function (r) { return r.json(); }).then(function (j) { if (!j.ok) throw new Error(j.error || 'error'); return j.data !== undefined ? j.data : j; });
+  }
+  /* 即時 GET 查詢：連線失敗時等 600 ms 自動再試一次，減少偶發抽風 */
+  function apiGet(params) {
+    return apiGetOnce(params).catch(function (e) {
+      if (!isNetErr(e)) throw e;
+      return new Promise(function (res) { setTimeout(res, 600); }).then(function () { return apiGetOnce(params); }).catch(function (e2) { throw isNetErr(e2) ? netErr(e2) : e2; });
+    });
   }
   function apiPost(body) {
     if (!API_OK) return Promise.reject(new Error('API_URL 尚未設定'));
     if (S.session) body.session = S.session;
     // text/plain 避免 CORS 預檢（Apps Script 不支援 OPTIONS）
     return fetch(API, { method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) })
-      .then(function (r) { return r.json(); }).then(function (j) { if (!j.ok) { if (/session/i.test(j.error || '')) logout(true); throw new Error(j.error || 'error'); }
+      .then(function (r) { return r.json(); }, function (e) { throw isNetErr(e) ? netErr(e) : e; }).then(function (j) { if (!j.ok) { if (/session/i.test(j.error || '')) logout(true); throw new Error(j.error || 'error'); }
         if (!/^(me|preview|login|checkThumb|consignHint|admin\.(summary|home|counts|hiddenNames|splitPreview|queue|audit|events|relations|suspensions|pairStart)|ownerFull)$/.test(body.action)) OWNER_P = {}; // 寫入後清掉攤主頁快取
         return j; });
   }
@@ -153,7 +164,25 @@
   }
   function setNav(r) { document.querySelectorAll('#nav a').forEach(function (a) { a.classList.toggle('on', a.getAttribute('data-route') === r); }); }
   function loading(kind) { clear(app); add(app, h('div', { class: 'skel', 'aria-busy': 'true' }, h('div', { class: 'spin', text: t('loading') }), h('div', { class: 'sk sk-bar' }), h('div', { class: 'sk-grid' }, [0, 1, 2, 3].map(function () { return h('div', { class: 'sk sk-card' }); })), h('div', { class: 'sk sk-block' }))); }
-  function fail(err) { clear(app); add(app, h('div', { class: 'card note bad' }, h('b', { text: t('load_fail') }), h('div', { class: 'muted', text: String(err && err.message || err) }), h('p', null, h('button', { class: 'btn', onclick: route, text: t('retry') })))); }
+  function fail(err, retryFn) { clear(app); add(app, errCard(err, retryFn || route)); }
+  /* 友善錯誤卡片：連線失敗時說明可能是廣告阻擋外掛，並附重試按鈕（原地重新查詢，不整頁重刷） */
+  function errCard(err, retryFn, btnLabel) {
+    var net = isNetErr(err), again = retryFn || route;
+    if (net) return h('div', { class: 'card note bad neterr', role: 'alert' }, h('b', { text: '⚠️ ' + t('net_fail_title') }), h('div', { class: 'neterr-msg' }, t('net_fail')),
+      h('p', { class: 'acts' }, h('button', { class: 'btn', type: 'button', onclick: function () { again(); }, text: btnLabel || t('retry_reload') })));
+    return h('div', { class: 'card note bad' }, h('b', { text: t('load_fail') }), h('div', { class: 'muted', text: String(err && err.message || err) }), h('p', null, h('button', { class: 'btn', type: 'button', onclick: function () { again(); }, text: t('retry') })));
+  }
+  function eventSnapFile(code) { return String(code || '').replace(/[^A-Za-z0-9_-]/g, ''); }
+  /* 整理中場次靜態快照（部署時由 GitHub Actions 產生 data/event_<CODE>.json） */
+  function eventSnap(code) {
+    var f = eventSnapFile(code); if (!f) return Promise.resolve(null);
+    return fetch('data/event_' + f + '.json', { cache: 'no-cache', credentials: 'omit' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) { if (d && d.data && !d.booths) d = d.data; return d && Array.isArray(d.booths) ? d : null; }).catch(function () { return null; });
+  }
+  function snapBanner(code) {
+    return h('div', { class: 'note warn snapnote', role: 'status' },
+      h('div', { class: 'snapnote-txt' }, '📦 ' + t('snap_note_1'), h('b', { text: t('snap_note_2') }), t('snap_note_3'), h('b', { text: 'uBlock Origin' }), t('snap_note_4')),
+      h('button', { class: 'btn sm', type: 'button', onclick: function () { delete S.events[code]; viewEvents(code); }, text: t('reconnect') }));
+  }
 
   /* ---------- 首頁 ---------- */
   function ownerCard(o) {
@@ -318,11 +347,17 @@
       if (!code || !act.some(function (e) { return e.code === code; })) code = act[0].code;
       add(app, h('div', { class: 'tabs' }, act.map(function (e) { return h('a', { class: 'pill' + (e.code === code ? ' on' : ''), href: '#/events/' + encodeURIComponent(e.code) }, e.name || e.code, ' ', h('span', { class: 'muted', text: e.status || '' })); })));
       var box = h('div', null, h('div', { class: 'spin', text: t('loading') })); add(app, box);
-      var p = S.events[code] ? Promise.resolve(S.events[code]) : apiGet({ action: 'event', code: code }).then(function (d) { S.events[code] = d; return d; });
+      var thisCode = code;
+      var p = S.events[code] ? Promise.resolve(S.events[code]) : apiGet({ action: 'event', code: code }).then(function (d) { S.events[thisCode] = d; return d; }).catch(function (e) {
+        // 即時連線失敗：改讀靜態快照；快照也不存在時才往外丟錯誤
+        if (!isNetErr(e) && !(e instanceof SyntaxError)) throw e;
+        return eventSnap(thisCode).then(function (d) { if (!d) throw e; d = Object.assign({}, d, { _snapshot: true }); return d; });
+      });
       Promise.all([p, S.session ? refreshMe().catch(function () { return null; }) : null]).then(function (r) {
         var d = r[0], owned = (S.me && S.me.owned) || [], isAdm = !!(S.me && S.me.admin); clear(box);
         var input = h('input', { placeholder: t('ev_search'), autocomplete: 'off' }), list = h('div', { class: 'bt' });
         var canCs = isAdm || (owned && owned.length);
+        if (d._snapshot) add(box, snapBanner(thisCode));
         add(box, h('section', { class: 'card' }, h('div', { style: 'display:flex;flex-wrap:wrap;gap:10px;align-items:flex-start;justify-content:space-between' },
             h('h3', { style: 'margin:0' }, d.name || code, h('small', { text: ' ' + (d.start || '') + ' ・ ' + t('ev_booths', { n: d.booths.length }) })),
             canCs ? h('div', { class: 'acts', style: 'margin:0' }, h('button', { class: 'btn consign-btn', type: 'button', onclick: function () {
@@ -339,7 +374,7 @@
           if (rows.length > 80) add(list, h('div', { class: 'muted', text: t('showing', { n: 80 }) }));
         }
         input.addEventListener('input', render); render();
-      }).catch(function (e) { clear(box); add(box, h('div', { class: 'card note bad', text: String(e.message || e) })); });
+      }).catch(function (e) { clear(box); add(box, errCard(e, function () { delete S.events[thisCode]; viewEvents(thisCode); })); });
     }).catch(fail);
   }
   function layoutBoothNo(b) { var a = []; [b.day1, b.day2, b.day3].forEach(function (x) { x = String(x || '').trim(); if (x && x !== '—' && a.indexOf(x) < 0) a.push(x); }); return a.join('／'); }

@@ -6,3 +6,4 @@ tests/ffk19_expected_writes.json
 site/data/index.json
 site/data/meta.json
 site/data/reloverlay.json
+site/data/event_*.json

@@ -192,3 +192,9 @@ nav.side{display:block;margin-left:0;align-self:start;position:sticky;top:80px}
 .picked{display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border-radius:12px;border:1px solid var(--accent);background:var(--accent-soft);margin-top:8px}
 .picked .nm{font-weight:700}.picked .id{color:var(--text-muted);font-size:12.5px}
 @media (max-width:640px){.day-row{grid-template-columns:1fr}}
+
+/* 連線失敗提示與整理中場次快照提示條 */
+.neterr .neterr-msg{margin-top:6px;line-height:1.7}
+.snapnote{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;line-height:1.7;color:var(--text)}
+.snapnote .snapnote-txt{flex:1 1 320px}
+.snapnote .btn{flex:0 0 auto;margin-left:auto}
