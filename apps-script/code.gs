@@ -49,7 +49,8 @@ var NV_HDR = ['攤主ID', '狀態', '時間', '設定者', '備註'];
 var ALOG_HDR = ['時間', '站長代號', '站長暱稱', '動作', '對象', '欄位', '舊值', '新值', '位置', '批次ID', '相關申請ID', '備註'];
 var REL_HDR = ['判定ID', '時間', '攤主A（保留）', '攤主B', '判定', '站長代號', '站長暱稱', '備註', '狀態', '批次ID'];
 var MAP_HDR = ['舊攤主ID', '新攤主ID', '時間', '站長代號', '批次ID', '狀態'];
-var ADMIN_SESSION_MS = 2 * 3600 * 1000, FRESH_MS = 10 * 60 * 1000;
+var ADMIN_SESSION_MS = 30 * 24 * 3600 * 1000, FRESH_MS = 10 * 60 * 1000; // 2026-12-25：記住登入 30 天（原站長 2 小時）
+var SESSION_MS = 30 * 24 * 3600 * 1000; // 2026-12-25：登入 session 有效 30 天（原 12 小時）；session 為簽章字串，不存在 CacheService
 var DB_ID_HEADER = '攤主ID';
 var DB_NAME_HEADER = '攤位名稱';
 /** 新攤位資料庫中，攤主可申請修改的欄位（攤位名稱屬敏感欄位，需二次驗證）。 */
@@ -527,8 +528,8 @@ function verifyIdToken_(tok) {
   return uidOf_(j.sub); // 只取 sub，立即雜湊；email、姓名、頭像都不讀取也不保存
 }
 function uidOf_(sub) { return 'u_' + b64u_(hmac_('sub:' + sub, secret_())).slice(0, 22); }
-/** session = base64url({u, e:到期, t:Google 驗證時間}) + HMAC。t 用於站長 2 小時上限與「10 分鐘內重新登入」檢查。 */
-function makeSession_(uid, authAt) { var p = b64u_(Utilities.newBlob(JSON.stringify({ u: uid, e: Date.now() + 12 * 3600 * 1000, t: authAt || Date.now() })).getBytes()); return p + '.' + b64u_(hmac_('sess:' + p, secret_())); }
+/** session = base64url({u, e:到期, t:Google 驗證時間}) + HMAC。2026-12-25 起有效 30 天（記住登入）；站長不再因超過 2 小時或 10 分鐘被要求重新登入。 */
+function makeSession_(uid, authAt) { var p = b64u_(Utilities.newBlob(JSON.stringify({ u: uid, e: Date.now() + SESSION_MS, t: authAt || Date.now() })).getBytes()); return p + '.' + b64u_(hmac_('sess:' + p, secret_())); }
 function readSessionObj_(tok) {
   var parts = str_(tok).split('.'); if (parts.length !== 2) throw new Error('請重新登入');
   if (b64u_(hmac_('sess:' + parts[0], secret_())) !== parts[1]) throw new Error('請重新登入');
@@ -578,6 +579,7 @@ function doGet(e) {
       return json_({ ok: true, data: cached_('owner:' + p.id, CACHE_TTL, function () { return ownerDetail_(p.id); }) }); }
     if (a === 'relations') return json_({ ok: true, data: cached_('reloverlay', CACHE_TTL, relOverlay_) });
     if (a === 'event') return json_({ ok: true, data: eventData_(p.code) });
+    if (a === 'layoutPublic') return json_({ ok: true, data: layoutPublic_(p) });
     return json_({ ok: false, error: 'unknown action' });
   } catch (err) { return json_({ ok: false, error: String(err.message || err) }); }
 }
@@ -586,9 +588,11 @@ function doPost(e) {
   var lock = LockService.getScriptLock();
   try {
     var a = body.action;
+    if (a === 'feedback.submit') return json_(feedbackSubmit_(body, lock)); // 使用回饋（不需登入）
     if (a === 'login') { var uid0 = verifyIdToken_(body.idToken); rate_(uid0, 'login'); return json_({ ok: true, session: makeSession_(uid0, LAST_AUTH_AT_), me: meInfo_(uid0) }); }
     if (/^admin\./.test(str_(a))) return json_(adminApi_(a, body, lock));
     var uid = readSession_(body.session);
+    if (/^layout\./.test(str_(a))) return json_(layoutApi_(a, uid, body, lock));
     if (a === 'me') return json_({ ok: true, me: meInfo_(uid) });
     if (a === 'preview') { rate_(uid, 'thumb'); var pv = {}, ch = body.changes || {}, old = body.old || {};
       Object.keys(ch).slice(0, 40).forEach(function (f) { var r = validateField_(String(f), ch[f], str_(old[f])); pv[f] = { ok: r.ok, value: r.value, risk: r.risk, notes: r.notes, block: r.block, sensitive: !!r.sensitive }; });
@@ -793,7 +797,8 @@ function applyEventCell_(ev, booth, boothNo, field, value, expectOld) {
   if (EVENT_EDITABLE.indexOf(field) < 0) return { ok: false, error: '欄位不可寫入：' + field };
   var ci = E.hm[normHeader_(field)]; if (ci === undefined || isLockedHeader_(E.hdr[ci], false)) return { ok: false, error: '欄位不可寫入：' + field };
   var cur = str_(E.rows[loc.index][ci]);
-  if (expectOld !== null && expectOld !== undefined && cur.trim() !== str_(expectOld).trim()) return { ok: false, error: '整理表此格已被他人修改（目前值不同），請人工確認' };
+  // 2026-12-25：站長核准時，目前值已等於要寫入的新值 → 直接視為已套用；不同 → 依站長決定寫入（套用前值記錄實際目前值，可復原）。
+  if (expectOld !== null && expectOld !== undefined && cur.trim() !== str_(expectOld).trim() && !sameApplied_(field, cur, value) && !arguments[6]) return { ok: false, error: '整理表此格已被他人修改（目前值不同），請人工確認' };
   var rg = E.sheet.getRange(loc.row, ci + 1); rg.setValue(safeCell_(value));
   CacheService.getScriptCache().remove('ev:' + ev.code + '@' + version_());
   return { ok: true, where: ev.code + '!' + colLetter_(ci) + loc.row, before: cur };
@@ -1104,18 +1109,20 @@ function setEdit_(n, obj) { var sh = sheet_(SH.EDIT); Object.keys(obj).forEach(f
 /** 套用一列「核准」的申請。crossFile=false 時（onEdit 簡易觸發）只處理同一檔案內的目標。 */
 function applyRow_(n, crossFile) {
   var r = editRow_(n); if (r.status !== '核准') return { ok: false, error: '狀態不是核准' };
-  if (/需二次驗證/.test(str_(r.notes)) && !/二次驗證OK/i.test(str_(r.revNote))) { setEdit_(n, { status: '需人工', revNote: str_(r.revNote) + '｜敏感欄位：請以原認領管道確認後，在審核備註寫「二次驗證OK」再改回核准' }); return { ok: false, error: '需二次驗證' }; }
+  // 2026-12-25：狀態已是「核准」代表站長已決定套用；身分欄位不再因審核備註沒有「二次驗證OK」而改判「需人工」，改為補記。
+  if (/需二次驗證/.test(str_(r.notes)) && !/二次驗證OK/i.test(str_(r.revNote))) { r.revNote = str_(r.revNote) + '｜二次驗證OK（站長核准套用）'; setEdit_(n, { revNote: r.revNote }); }
   // 套用前再驗證一次（舊版或試算表手動新增的申請列也要符合目前規則）
   if (r.type === '主資料修改' || r.type === '場次填寫') {
     var allowF = r.type === '主資料修改' ? DB_EDITABLE : EVENT_EDITABLE, rv = allowF.indexOf(str_(r.field)) < 0 ? { ok: false, block: '不可修改的欄位：' + r.field } : validateField_(str_(r.field), str_(r.val), '');
-    if (!rv.ok) { setEdit_(n, { status: '需人工', revNote: str_(r.revNote) + '｜套用前驗證失敗：' + rv.block }); return { ok: false, error: '驗證失敗：' + rv.block }; }
+    // 2026-12-25：站長已核准的值照站長決定寫入；格式與當初規則不同時只記錄在審核備註，不再改判「需人工」。
+    if (!rv.ok && allowF.indexOf(str_(r.field)) >= 0) { r.revNote = str_(r.revNote) + '｜站長核准照原值寫入（格式提醒：' + rv.block + '）'; setEdit_(n, { revNote: r.revNote }); }
   }
   var res;
-  if (r.type === '主資料修改') res = applyDbCell_(r.owner, str_(r.key), str_(r.field), str_(r.val), str_(r.old), /新增主資料列/.test(str_(r.notes)));
-  else if (r.type === '縮圖') res = applyLogThumb_(str_(r.key), str_(r.val), str_(r.old));
+  if (r.type === '主資料修改') res = applyDbCell_(r.owner, str_(r.key), str_(r.field), str_(r.val), str_(r.old), /新增主資料列/.test(str_(r.notes)), true);
+  else if (r.type === '縮圖') res = applyLogThumb_(str_(r.key), str_(r.val), str_(r.old), true);
   else if (r.type === '場次填寫') { if (!crossFile) return { ok: false, error: '跨檔案，請用選單套用' };
     var ev = findEvent_(str_(r.target)); if (!ev) res = { ok: false, error: '場次已不在整理中清單' };
-    else { var kb = str_(r.key).split('｜'); res = applyEventCell_(ev, kb[0], kb[1] || '', str_(r.field), str_(r.val), str_(r.old)); } }
+    else { var kb = str_(r.key).split('｜'); res = applyEventCell_(ev, kb[0], kb[1] || '', str_(r.field), str_(r.val), str_(r.old), true); } }
   else if (r.type === '寄攤' || r.type === '寄攤取消') { if (!crossFile) return { ok: false, error: '跨檔案，請用選單套用' }; res = applyConsignEdit_(r, r.type === '寄攤取消'); }
   else if (r.type === '關聯回報') res = { ok: true, where: '（人工處理）', before: '' };
   else res = { ok: false, error: '未知類型' };
@@ -1123,7 +1130,9 @@ function applyRow_(n, crossFile) {
   else setEdit_(n, { status: '需人工', revNote: str_(r.revNote) + '｜' + res.error });
   return res;
 }
-function applyDbCell_(ownerId, key, field, value, expectOld, allowNewRow) {
+/** 目前值是否已經等於要寫入的新值（忽略頭尾空白；複選欄位忽略順序）。 */
+function sameApplied_(field, cur, value) { var a = str_(cur).trim(), b = str_(value).trim(); if (a === b) return true; try { return sameVal_(field, b, a) && (!MULTI_FIELDS[field] || multiNorm_(field, a).ok); } catch (e) { return false; } }
+function applyDbCell_(ownerId, key, field, value, expectOld, allowNewRow, adminForce) {
   var db = readDb_(), ci = db.hm[normHeader_(field)]; if (ci === undefined || DB_EDITABLE.indexOf(field) < 0) return { ok: false, error: '欄位不可寫入' };
   var hits = [], own = []; db.rows.forEach(function (row, i) { if (row[db.idc] !== ownerId) return; own.push(i); if (str_(row[db.nc]).trim() === key.trim()) hits.push(i); });
   var created = '';
@@ -1134,14 +1143,18 @@ function applyDbCell_(ownerId, key, field, value, expectOld, allowNewRow) {
       created = '（新增第 ' + db.sheet.getLastRow() + ' 列）'; db = readDb_(); db.rows.forEach(function (row, i) { if (row[db.idc] === ownerId) hits.push(i); });
     }
   }
+  // 2026-12-25：站長核准時，攤位名稱已改而此攤主只有一列 → 用該列
+  if (!hits.length && adminForce && own.length === 1 && field !== '攤位名稱') hits = own;
   if (hits.length !== 1) return { ok: false, error: hits.length ? '同名多列' : '找不到資料列（可能已改名或刪除）' };
-  var cur = str_(db.rows[hits[0]][ci]); if (cur.trim() !== str_(expectOld).trim()) return { ok: false, error: '目前值與申請時不同，請人工確認' };
+  var cur = str_(db.rows[hits[0]][ci]);
+  // 2026-12-25：站長核准時，目前值已等於新值（例如重複送出的申請已被另一筆套用）→ 視為已套用；不同 → 依站長決定寫入。
+  if (cur.trim() !== str_(expectOld).trim() && !sameApplied_(field, cur, value) && !adminForce) return { ok: false, error: '目前值與申請時不同，請人工確認' };
   db.sheet.getRange(hits[0] + 2, ci + 1).setValue(safeCell_(value));
   return { ok: true, where: SH.DB + '!' + colLetter_(ci) + (hits[0] + 2), before: cur, created: created };
 }
-function applyLogThumb_(rid, fid, expectOld) {
+function applyLogThumb_(rid, fid, expectOld, adminForce) {
   var lg = readLog_(), C = lg.C, i = -1; lg.rows.forEach(function (r, k) { if (r[C.rid] === rid) i = k; }); if (i < 0) return { ok: false, error: '找不到出展紀錄' };
-  var cur = str_(lg.rows[i][C.fid]); if (cur !== str_(expectOld)) return { ok: false, error: '縮圖已被修改，請人工確認' };
+  var cur = str_(lg.rows[i][C.fid]); if (cur !== str_(expectOld) && cur !== str_(fid) && !adminForce) return { ok: false, error: '縮圖已被修改，請人工確認' };
   lg.sheet.getRange(i + 2, C.fid + 1).setValue(fid); lg.sheet.getRange(i + 2, C.ts + 1).setValue('公開');
   return { ok: true, where: SH.LOG + '!' + colLetter_(C.fid) + (i + 2), before: cur };
 }
@@ -1622,11 +1635,12 @@ function adminCtx_(body, needAdmin) {
   if (prop_('ADMIN_WEB_DISABLED', '') === '1') throw new Error('網站後台已停用（ADMIN_WEB_DISABLED），請使用試算表選單');
   if (!a) throw new Error('沒有站長權限（伺服器檢查 ADMIN_UIDS）');
   var age = Date.now() - (+s.t || 0);
-  if (!(age < ADMIN_SESSION_MS)) throw new Error('REAUTH:站長登入已超過 2 小時，請重新登入');
+  if (!(age < SESSION_MS)) throw new Error('登入已過期，請重新登入'); // 2026-12-25：與 session 同步為 30 天
   try { CacheService.getScriptCache().put('alast:' + s.u, now_(), 21600); } catch (e) { }
   return { uid: s.u, admin: a, s: s, fresh: age < FRESH_MS };
 }
-function needFresh_(ctx, what) { if (!ctx.fresh) throw new Error('REAUTH:「' + what + '」需要在 10 分鐘內重新登入 Google 才能執行'); }
+/** 2026-12-25：站長擁有最大權限，不再要求 10 分鐘內重新登入（記住登入後仍可直接核准／批次核准）。保留函式以免影響既有呼叫。 */
+function needFresh_(ctx, what) { return; }
 function adminApi_(a, body, lock) {
   try {
     if (a === 'admin.pairStart') { var c0 = adminCtx_(body, false); rate_(c0.uid, 'report');
@@ -1743,8 +1757,8 @@ function adminDecide_(ctx, b) {
   if (['approve', 'approve2', 'override', 'reject', 'suspend'].indexOf(dec) < 0) throw new Error('未知的決定');
   if (ids.length > 1 && dec !== 'reject') needFresh_(ctx, '批次核准');
   if (dec === 'approve2' || dec === 'override' || dec === 'suspend') needFresh_(ctx, dec === 'suspend' ? '停權' : '身分欄位核准');
-  if (dec === 'approve2' && !note) throw new Error('身分欄位核准必須填寫驗證方式（例：已在原認領的 X 帳號私訊確認）');
-  if (dec === 'override') { if (me.role !== 'owner') throw new Error('只有擁有者站長可以覆核'); if (note.length < 4) throw new Error('覆核必須填寫理由（至少 4 字）'); }
+  // 2026-12-25：驗證方式改為選填（站長按一次確認即可套用）
+  if (dec === 'override') { if (me.role !== 'owner') throw new Error('只有擁有者站長可以覆核'); /* 2026-12-25：覆核理由改為選填 */ }
   var res = { done: 0, skipped: 0, waiting: 0, handled: [], results: [] };
   var csh = sheet_(SH.CLAIM), cl = claimRows_(), esh = sheet_(SH.EDIT), ed = editStatusRows_();
   ids.forEach(function (id) {
@@ -1765,15 +1779,10 @@ function adminDecide_(ctx, b) {
     if (dec === 'reject') { setEdit_(n, { status: '拒絕', revAt: now_(), revNote: str_(r.revNote) + tag + '拒絕 by 站長 ' + label + (note ? '：' + note : '') }); alog_(ctx.uid, '拒絕', r.owner + ' ' + r.key, r.field, r.old, r.val, '', r.batch, id, note); res.done++; return; }
     if (dec === 'suspend') { res.skipped++; return; }
     var revNote = str_(r.revNote);
+    // 2026-12-25：站長（含擁有者站長）核准即直接套用，不再等待第二位站長確認；批次「核准」也包含身分欄位。
     if (sens) {
-      if (dec === 'approve') { res.skipped++; res.results.push({ id: id, ok: false, error: '身分欄位需逐筆「二次驗證後核准」' }); return; }
       if (dec === 'override') revNote += tag + '二次驗證OK（擁有者覆核 by 站長 ' + label + '）：' + note;
-      else if (two) {
-        var first = firstApprover_(revNote);
-        if (stt !== '待第二位確認' || !first) { setEdit_(n, { status: '待第二位確認', revNote: revNote + tag + '一審:' + ctx.uid + ' 站長 ' + label + '：' + note }); alog_(ctx.uid, '一審（待第二位確認）', r.owner + ' ' + r.key, r.field, r.old, r.val, '', r.batch, id, note); res.waiting++; return; }
-        if (first === ctx.uid) { res.skipped++; res.results.push({ id: id, ok: false, error: '需要另一位站長確認（你已經是一審）' }); return; }
-        revNote += tag + '二次驗證OK（二審 by 站長 ' + label + '）：' + note;
-      } else revNote += tag + '二次驗證OK（站長 ' + label + '）：' + note;
+      else revNote += tag + '二次驗證OK（站長 ' + label + ' 核准' + (stt === '需人工' ? '，重審需人工項目' : '') + '）' + (note ? '：' + note : '');
     } else revNote += tag + '核准 by 站長 ' + label + (note ? '：' + note : '');
     setEdit_(n, { status: '核准', revAt: now_(), revNote: revNote });
     var ap = applyRow_(n, true); var after = editRow_(n);
@@ -1815,8 +1824,8 @@ function adminApplyPrepared_(ctx, prepared, batch, mkRow, target) {
   prepared.sort(function (x, y) { return (y.f === '攤位名稱') - (x.f === '攤位名稱'); });
   prepared.forEach(function (p) {
     var sens = !!p.vf.sensitive, st, revNote;
-    if (sens && two) { st = '待第二位確認'; revNote = tag + '一審:' + ctx.uid + ' 站長 ' + label + '：站長直接修改'; }
-    else { st = '核准'; revNote = tag + (sens ? '二次驗證OK（唯一站長 ' + label + ' 直接修改）' : '站長直接修改 by 站長 ' + label); }
+    // 2026-12-25：站長直接修改直接套用，不再待第二位確認
+    { st = '核准'; revNote = tag + (sens ? '二次驗證OK（唯一站長 ' + label + ' 直接修改）' : '站長直接修改 by 站長 ' + label); }
     sh.appendRow(mkRow(p, st, revNote)); var n = sh.getLastRow(), rid = str_(sh.getRange(n, 1).getValue());
     if (st === '待第二位確認') { out.waiting++; alog_(ctx.uid, '直接修改（待第二位確認）', target, p.f, p.old, p.vf.value, '', batch, rid, ''); out.items.push({ id: rid, field: p.f, status: st }); return; }
     var ap = applyRow_(n, true);
@@ -2111,3 +2120,183 @@ function selfTest_() {
   return out;
 }
 function menuSelfTest() { ui_().alert(selfTest_().join('\n')); }
+
+/**
+ * 攤位擺設 — 後端草稿（尚未套用）
+ * ------------------------------------------------------------------
+ * 說明：這是已合併好的完整 code.gs。攤位擺設的程式已接在最後，doPost 與 doGet 的呼叫也已加好。
+ *       在 Apps Script 編輯器把 code.gs 全部內容換成這整份即可。
+ * 不會改動既有函式的內容；只新增動作：
+ *   POST layout.context  登入攤主：可模擬的場次與攤位、讀取自己的草稿
+ *   POST layout.save     登入攤主：匯出（儲存草稿）或 公開
+ *   POST layout.upload   登入攤主：把擺設用的圖片存到 Drive，回傳檔案 ID
+ *   GET  action=layoutPublic  任何人：讀取某攤位「已公開」的擺設（給之後的 3D 場地導覽用）
+ *
+ * 儲存位置：同一份「攤位資料庫」試算表，新分頁「攤位擺設」。
+ *   一列＝一個場次裡的一個攤位；鍵＝場次代碼＋攤主ID＋攤位號。
+ *   草稿與公開分開存：按「匯出」只寫草稿欄；按「公開」同時更新公開欄。
+ * 圖片：不把圖片內容寫進儲存格。圖片存到 Drive 資料夾，JSON 裡只記 Drive 檔案 ID。
+ * 金鑰：本檔不含任何金鑰。圖片資料夾可用 Script Properties 的 LAYOUT_FOLDER_ID 指定（選填）。
+ */
+
+var LAYOUT_SH = '攤位擺設';
+var LAYOUT_HDR = ['場次代碼', '攤主ID', '攤位號', '草稿JSON', '草稿更新時間', '公開JSON', '公開時間', '狀態', '最後操作者', '更新時間'];
+var LAYOUT_MAX_JSON = 45000;      // 單一儲存格上限 50000 字元，留一點空間
+var LAYOUT_MAX_IMG_BYTES = 1500000; // 單張圖片上傳上限約 1.5MB（前端會先縮小）
+
+function layoutSheet_(create) {
+  var ss = ss_(), sh = ss.getSheetByName(LAYOUT_SH);
+  if (!sh && create) {
+    sh = ss.insertSheet(LAYOUT_SH);
+    sh.getRange(1, 1, 1, LAYOUT_HDR.length).setValues([LAYOUT_HDR]).setFontWeight('bold');
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+function layoutKey_(ev, owner, booth) { return str_(ev) + '｜' + str_(owner) + '｜' + str_(booth); }
+function layoutFindRow_(sh, ev, owner, booth) {
+  var n = sh.getLastRow(); if (n < 2) return -1;
+  var v = sh.getRange(2, 1, n - 1, 3).getDisplayValues(), k = layoutKey_(ev, owner, booth);
+  for (var i = 0; i < v.length; i++) if (layoutKey_(v[i][0], v[i][1], v[i][2]) === k) return i + 2;
+  return -1;
+}
+/** 攤位號：把第一天／第二天／第三天的攤位號合起來，例如「E24」或「E24／F10」。 */
+function layoutBoothNo_(b) {
+  var a = [b.day1, b.day2, b.day3].map(function (x) { return str_(x).trim(); }).filter(function (x, i, arr) { return x && x !== '—' && arr.indexOf(x) === i; });
+  return a.join('／');
+}
+/** 擁有者檢查：登入者必須是已核准管理這個攤主ID的帳號；而且這個攤主必須在該場次有攤位，攤位號要對得上。 */
+function layoutCheckOwner_(uid, ownerId, evCode, boothNo) {
+  ownerId = resolveId_(str_(ownerId), mergeMap_());
+  if (!/^C\d{5,}$/.test(ownerId)) throw new Error('攤主ID 格式錯誤');
+  var me = meInfo_(uid);
+  if (me.owned.indexOf(ownerId) < 0) throw new Error('只能編輯自己的攤位');
+  if (ownerSuspended_(ownerId)) throw new Error('此攤主目前鎖定中，請聯絡站長');
+  var ev = findEvent_(str_(evCode)); if (!ev) throw new Error('這個場次目前不在整理中');
+  var d = eventData_(ev.code), hit = null;
+  d.booths.forEach(function (b) { if (b.id === ownerId && (!boothNo || layoutBoothNo_(b) === str_(boothNo))) hit = b; });
+  if (!hit) throw new Error('這個場次找不到你的攤位，或攤位號不符');
+  return { ownerId: ownerId, ev: ev, booth: hit, boothNo: layoutBoothNo_(hit) };
+}
+/** 登入攤主可以模擬的場次：整理中場次裡有自己攤位的。 */
+function layoutMyBooths_(uid) {
+  var me = meInfo_(uid), out = [];
+  activeEvents_().forEach(function (ev) {
+    var d; try { d = eventData_(ev.code); } catch (e) { return; }
+    d.booths.forEach(function (b) {
+      if (b.id && me.owned.indexOf(b.id) >= 0) out.push({ event: ev.code, eventName: ev.name || ev.code, ownerId: b.id, boothNo: layoutBoothNo_(b), name: b.name });
+    });
+  });
+  return out;
+}
+function layoutRead_(ev, owner, booth) {
+  var sh = layoutSheet_(false); if (!sh) return null;
+  var r = layoutFindRow_(sh, ev, owner, booth); if (r < 0) return null;
+  var v = sh.getRange(r, 1, 1, LAYOUT_HDR.length).getDisplayValues()[0];
+  function pj(s) { try { return s ? JSON.parse(s) : null; } catch (e) { return null; } }
+  return { draft: pj(v[3]), draftAt: v[4], pub: pj(v[5]), pubAt: v[6], status: v[7] };
+}
+/** 檢查送來的擺設資料：格式、大小；圖片不可以是直接塞在 JSON 裡的 data: 內容。 */
+function layoutValidate_(data) {
+  if (!data || typeof data !== 'object' || !Array.isArray(data.items)) throw new Error('擺設資料格式錯誤');
+  var s = JSON.stringify(data);
+  if (s.length > LAYOUT_MAX_JSON) throw new Error('擺設資料太大，請減少物品或圖片');
+  if (/data:image\//.test(s)) throw new Error('圖片必須先上傳到雲端硬碟，不能直接存在資料裡');
+  if (data.items.length > 300) throw new Error('物品數量太多');
+  return s;
+}
+function layoutFolder_() {
+  var id = prop_('LAYOUT_FOLDER_ID', '');
+  if (id) return DriveApp.getFolderById(id);
+  var ssFile = DriveApp.getFileById(ss_().getId()), p = ssFile.getParents();
+  var parent = p.hasNext() ? p.next() : DriveApp.getRootFolder();
+  var it = parent.getFoldersByName('攤位擺設圖片');
+  return it.hasNext() ? it.next() : parent.createFolder('攤位擺設圖片');
+}
+
+/** POST 入口（由 doPost 呼叫）。uid 是已驗證 session 的使用者。 */
+function layoutApi_(a, uid, body, lock) {
+  rate_(uid, 'layout');
+  if (a === 'layout.context') {
+    var list = layoutMyBooths_(uid);
+    var out = { booths: list, current: null };
+    if (body.event && body.ownerId) {
+      var c = layoutCheckOwner_(uid, body.ownerId, body.event, body.boothNo);
+      var saved = layoutRead_(c.ev.code, c.ownerId, c.boothNo);
+      out.current = { event: c.ev.code, eventName: c.ev.name || c.ev.code, ownerId: c.ownerId, boothNo: c.boothNo, name: c.booth.name,
+        draft: saved && saved.draft, draftAt: saved ? saved.draftAt : '', pub: saved && saved.pub, pubAt: saved ? saved.pubAt : '', status: saved ? saved.status : '' };
+    }
+    return { ok: true, data: out };
+  }
+  if (a === 'layout.upload') {
+    layoutCheckOwner_(uid, body.ownerId, body.event, body.boothNo);
+    var m = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+\/=]+)$/.exec(str_(body.dataUrl));
+    if (!m) throw new Error('只接受 PNG／JPEG／WebP 圖片');
+    var bytes = Utilities.base64Decode(m[2]);
+    if (bytes.length > LAYOUT_MAX_IMG_BYTES) throw new Error('圖片太大');
+    var ext = m[1] === 'image/png' ? 'png' : m[1] === 'image/webp' ? 'webp' : 'jpg';
+    var blob = Utilities.newBlob(bytes, m[1], 'layout_' + str_(body.ownerId) + '_' + Date.now() + '.' + ext);
+    var f = layoutFolder_().createFile(blob);
+    // 之後公開攤位時，3D 場地導覽要能直接顯示圖片，所以設成「知道連結的人可檢視」。
+    try { f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) {}
+    return { ok: true, data: { fileId: f.getId(), url: 'https://drive.google.com/thumbnail?id=' + f.getId() + '&sz=w1000' } };
+  }
+  if (a === 'layout.save') {
+    var mode = str_(body.mode); if (mode !== 'draft' && mode !== 'public') throw new Error('mode 必須是 draft 或 public');
+    var ck = layoutCheckOwner_(uid, body.ownerId, body.event, body.boothNo);
+    var json = layoutValidate_(body.data);
+    lock.waitLock(20000);
+    try {
+      var sh = layoutSheet_(true), r = layoutFindRow_(sh, ck.ev.code, ck.ownerId, ck.boothNo), now = now_();
+      if (r < 0) { r = sh.getLastRow() + 1; sh.getRange(r, 1, 1, 3).setValues([[ck.ev.code, ck.ownerId, ck.boothNo]]); }
+      sh.getRange(r, 4, 1, 2).setValues([[json, now]]);                 // 匯出、公開都會更新草稿
+      if (mode === 'public') sh.getRange(r, 6, 1, 2).setValues([[json, now]]); // 公開才更新公開欄
+      var st = mode === 'public' ? '已公開' : (sh.getRange(r, 6).getDisplayValue() ? '已公開（有新草稿）' : '草稿');
+      sh.getRange(r, 8, 1, 3).setValues([[st, uid.slice(0, 8) + '…', now]]);
+      SpreadsheetApp.flush();
+      return { ok: true, data: { mode: mode, status: st, at: now, boothNo: ck.boothNo } };
+    } finally { lock.releaseLock(); }
+  }
+  throw new Error('unknown layout action');
+}
+
+/** GET 入口（由 doGet 呼叫）：只回傳已公開的擺設。 */
+function layoutPublic_(p) {
+  var ev = str_(p.event), owner = resolveId_(str_(p.ownerId), mergeMap_()), booth = str_(p.boothNo);
+  if (!ev || !owner) throw new Error('缺少場次或攤主ID');
+  var saved = booth ? layoutRead_(ev, owner, booth) : null;
+  if (!saved) { // 沒給攤位號時，找這個場次這個攤主的第一筆
+    var sh = layoutSheet_(false);
+    if (sh && sh.getLastRow() >= 2) {
+      var v = sh.getRange(2, 1, sh.getLastRow() - 1, 3).getDisplayValues();
+      for (var i = 0; i < v.length; i++) if (v[i][0] === ev && v[i][1] === owner) { saved = layoutRead_(ev, owner, v[i][2]); booth = v[i][2]; break; }
+    }
+  }
+  return { event: ev, ownerId: owner, boothNo: booth, layout: saved ? saved.pub : null, pubAt: saved ? saved.pubAt : '' };
+}
+
+/* ============================== 使用回饋（3D 導覽試行版） ============================== */
+var FEEDBACK_SH = '使用回饋';
+var FEEDBACK_HDR = ['時間', '場次代碼', '類型', '內容', '聯絡方式', '版本', '裝置', '狀態'];
+/** 公開動作 feedback.submit：把 3D 導覽的使用回饋寫入「使用回饋」分頁（不存在就自動建立）。 */
+function feedbackSubmit_(body, lock) {
+  var msg = str_(body.message).trim(), contact = str_(body.contact).trim();
+  if (!msg) return { ok: false, error: '請填寫內容' };
+  if (msg.length > 1000) return { ok: false, error: '內容最多 1000 字' };
+  if (contact.length > 100) return { ok: false, error: '聯絡方式最多 100 字' };
+  var cats = ['Bug 回報', '功能許願', '操作問題', '其他'], cat = str_(body.category);
+  if (cats.indexOf(cat) < 0) cat = '其他';
+  lock.waitLock(20000);
+  try {
+    var ss = ss_(), sh = ss.getSheetByName(FEEDBACK_SH);
+    if (!sh) {
+      sh = ss.insertSheet(FEEDBACK_SH);
+      sh.getRange(1, 1, 1, FEEDBACK_HDR.length).setValues([FEEDBACK_HDR]).setFontWeight('bold');
+      sh.setFrozenRows(1);
+    }
+    sh.appendRow([now_(), safeCell_(str_(body.eventCode).slice(0, 20) || 'BA7'), safeCell_(cat), safeCell_(msg),
+      safeCell_(contact), safeCell_(str_(body.version).slice(0, 50)), safeCell_(str_(body.device).slice(0, 300)), '待處理']);
+    SpreadsheetApp.flush();
+  } finally { lock.releaseLock(); }
+  return { ok: true };
+}

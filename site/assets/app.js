@@ -74,7 +74,7 @@
   }
 
   /* ---------- 狀態 ---------- */
-  var S = { meta: null, index: null, byId: {}, search: [], rel: null, me: null, session: sessionStorage.getItem('bdb_session') || '', events: {} };
+  var S = { meta: null, index: null, byId: {}, search: [], rel: null, me: null, session: (function () { try { var l = localStorage.getItem('bdb_session'); if (l) return l; var s = sessionStorage.getItem('bdb_session') || ''; if (s && localStorage.getItem('bdb_remember') !== '0') { try { localStorage.setItem('bdb_session', s); } catch (e2) { } } return s; } catch (e) { try { return sessionStorage.getItem('bdb_session') || ''; } catch (e3) { return ''; } } })(), events: {} };
   /* 速度：公開資料先讀 GitHub Pages 上的靜態快照（data/*.json，部署時由 GitHub Actions 產生，CDN＋gzip），
    * 同時向 Apps Script 要最新版本號；版本不同才在背景更新，不讓使用者等 Apps Script。 */
   var SNAP = {};
@@ -382,11 +382,17 @@
   document.addEventListener('visibilitychange', function () { if (!document.hidden && ADM_T && (!S.adm || Date.now() - (S.adm.fetchedAt || 0) > 20000)) admPoll(); });
   function applyAdmin(me) { document.querySelectorAll('.admin-only').forEach(function (e) { e.hidden = !me.admin; }); if (me.admin) admStart(); else if (ADM_T) admStop(); }
   function refreshMe() { return apiPost({ action: 'me' }).then(function (j) { S.me = j.me; applyAdmin(j.me); return j.me; }); }
-  function doLogin(idToken) { return apiPost({ action: 'login', idToken: idToken }).then(function (j) { S.session = j.session; sessionStorage.setItem('bdb_session', j.session); S.me = j.me; applyAdmin(j.me); route(); }); }
-  function logout(silent) { S.session = ''; S.me = null; admStop(); document.querySelectorAll('.admin-only').forEach(function (e) { e.hidden = true; }); sessionStorage.removeItem('bdb_session'); if (window.google && google.accounts) try { google.accounts.id.disableAutoSelect(); } catch (e) { } if (!silent) route(); }
+  // 2026-12-25 記住登入：預設開啟，session 存在 localStorage（關閉瀏覽器後仍保留，後端有效 30 天）；取消勾選則只存在 sessionStorage（關閉分頁即登出）。登出時兩者都清除。
+  function rememberOn_() { try { return localStorage.getItem('bdb_remember') !== '0'; } catch (e) { return true; } }
+  function saveSession_(tok) { try { if (rememberOn_()) { localStorage.setItem('bdb_session', tok); sessionStorage.removeItem('bdb_session'); } else { sessionStorage.setItem('bdb_session', tok); localStorage.removeItem('bdb_session'); } } catch (e) { try { sessionStorage.setItem('bdb_session', tok); } catch (e2) { } } }
+  function clearSession_() { try { localStorage.removeItem('bdb_session'); } catch (e) { } try { sessionStorage.removeItem('bdb_session'); } catch (e) { } }
+  function doLogin(idToken) { return apiPost({ action: 'login', idToken: idToken }).then(function (j) { S.session = j.session; saveSession_(j.session); S.me = j.me; applyAdmin(j.me); route(); }); }
+  function logout(silent) { S.session = ''; S.me = null; admStop(); document.querySelectorAll('.admin-only').forEach(function (e) { e.hidden = true; }); clearSession_(); if (window.google && google.accounts) try { google.accounts.id.disableAutoSelect(); } catch (e) { } if (!silent) route(); }
   function loginBox() {
     var box = h('div', { class: 'card' }, h('h3', { text: t('login') }), h('p', { class: 'muted', text: t('login_why') }));
     var btn = h('div', { id: 'gbtn' }); add(box, btn);
+    var rem = h('input', { type: 'checkbox', id: 'rememberLogin' }); rem.checked = rememberOn_(); rem.addEventListener('change', function () { try { localStorage.setItem('bdb_remember', rem.checked ? '1' : '0'); } catch (e) { } });
+    add(box, h('label', { class: 'muted', style: 'display:flex;gap:6px;align-items:center;margin-top:8px' }, rem, h('span', { text: '記住登入（30 天內不用重新登入；共用裝置請取消勾選）' })));
     if (CFG.DEV_LOGIN) add(box, h('p', null, h('button', { class: 'btn ghost', onclick: function () { var du = prompt('dev user', 'dev-owner-1') || 'dev-owner-1'; sessionStorage.setItem('bdb_devsub', du); doLogin('fake:' + du).catch(function (e) { toast(e.message); }); }, text: t('dev_login') })));
     var cid = CFG.OAUTH_CLIENT_ID && CFG.OAUTH_CLIENT_ID.indexOf('__') !== 0 ? CFG.OAUTH_CLIENT_ID : (S.meta && S.meta.clientId);
     if (cid && !CFG.DEV_LOGIN) loadGis().then(function () {
@@ -709,7 +715,7 @@
         if (blocked) add(pv, h('div', { class: 'note bad', text: t('preview_blocked') }));
         if (!blocked) add(pv, h('p', { class: 'acts' }, h('button', { class: 'btn', type: 'button', onclick: function (e) {
           var btn = e.currentTarget; btn.disabled = true; add(pv, h('div', { class: 'note', 'data-send-wait': 1, text: t('submit_wait') }));
-          Promise.resolve().then(function () { return onSubmit(ch); }).then(function (d) { modalDirty = false; clear(pv); var okMsg = isAdmin ? '已寫入 ' + (d.applied || 0) + ' 欄' + (d.queued ? '，' + d.queued + ' 欄身分欄位等待第二位站長確認' : '') : d.applied ? t('sent_live', { a: d.applied, q: d.queued }) : t('sent_queue', { n: d.queued || 0 }); add(pv, h('div', { class: 'note good', text: okMsg })); toast(okMsg); if (d.failed && d.failed.length) add(pv, h('div', { class: 'note bad', text: d.failed.join('；') })); }).catch(function (er) { btn.disabled = false; var m = pv.querySelector('[data-send-wait]'); if (m) m.parentNode.removeChild(m); add(pv, h('div', { class: 'note bad', text: er.message })); toast(er.message); });
+          Promise.resolve().then(function () { return onSubmit(ch); }).then(function (d) { modalDirty = false; clear(pv); var okMsg = isAdmin ? '已寫入 ' + (d.applied || 0) + ' 欄' : d.applied ? t('sent_live', { a: d.applied, q: d.queued }) : t('sent_queue', { n: d.queued || 0 }); add(pv, h('div', { class: 'note good', text: okMsg })); toast(okMsg); if (d.failed && d.failed.length) add(pv, h('div', { class: 'note bad', text: d.failed.join('；') })); }).catch(function (er) { btn.disabled = false; var m = pv.querySelector('[data-send-wait]'); if (m) m.parentNode.removeChild(m); add(pv, h('div', { class: 'note bad', text: er.message })); toast(er.message); });
         }, text: isAdmin ? '🛠 確認直接寫入' : t('confirm_submit') })));
         if (pv.scrollIntoView) pv.scrollIntoView({ block: 'nearest' });
       }).catch(function (e) { clear(pv); add(pv, h('div', { class: 'note bad', text: e.message })); toast(e.message); if (pv.scrollIntoView) pv.scrollIntoView({ block: 'nearest' }); }).then(function () { btnPv.disabled = false; });
@@ -1006,7 +1012,7 @@
   /* ---------- 站長直接編輯（攤主頁／場次頁）：立即套用、同一套驗證、記錄在站長操作紀錄、可復原 ---------- */
   function adminResult(d) { return { applied: d.applied, queued: d.waiting, failed: d.failed }; }
   function adminCall(body) { return apiPost(body).catch(function (e) { if (/^REAUTH:/.test(e.message)) return reauth(e.message.replace(/^REAUTH:/, '')).then(function () { return apiPost(body); }); throw e; }); }
-  function adminNote() { return h('div', { class: 'note admx', text: '🛠 站長直接修改：一般欄位按下確認後立即寫入（不進審核佇列），驗證規則與攤主相同；每一格都記錄在「站長操作紀錄」，可在後台稽核紀錄復原。身分欄位在有 2 位以上站長時會進入「待第二位確認」。' }); }
+  function adminNote() { return h('div', { class: 'note admx', text: '🛠 站長直接修改：一般欄位按下確認後立即寫入（不進審核佇列），驗證規則與攤主相同；每一格都記錄在「站長操作紀錄」，可在後台稽核紀錄復原。身分欄位按下確認後也會直接寫入。' }); }
   function adminEditFlow(id) {
     loadOwnerFull(id).then(function (d) {
       var rows = d.dbRows.slice(), isNew = !rows.length;
@@ -1032,7 +1038,7 @@
       var back = function () { if (prev) { clear(mb); prev.forEach(function (n) { mb.appendChild(n); }); mEl.hidden = false; modalDirty = prevDirty; } else closeModal(true); };
       var btn = h('div'), body = [h('div', { class: 'note warn', text: msg || '此操作需要重新登入' }), h('p', { class: 'muted', text: '重新登入後會自動繼續剛才的操作。' }), btn,
         h('p', { class: 'acts' }, h('button', { class: 'btn ghost', onclick: function () { back(); no(new Error('已取消')); }, text: t('cancel') }))];
-      var done = function (tok) { apiPost({ action: 'login', idToken: tok }).then(function (j) { S.session = j.session; sessionStorage.setItem('bdb_session', j.session); S.me = j.me; back(); ok(); }).catch(function (e) { toast(e.message); }); };
+      var done = function (tok) { apiPost({ action: 'login', idToken: tok }).then(function (j) { S.session = j.session; saveSession_(j.session); S.me = j.me; back(); ok(); }).catch(function (e) { toast(e.message); }); };
       modal('🔐 重新登入', body);
       if (CFG.DEV_LOGIN) { add(btn, h('button', { class: 'btn', onclick: function () { done('fake:' + (sessionStorage.getItem('bdb_devsub') || 'dev-admin').replace(/~stale$/, '')); }, text: t('dev_login') + '（重新登入）' })); return; }
       var cid = CFG.OAUTH_CLIENT_ID && CFG.OAUTH_CLIENT_ID.indexOf('__') !== 0 ? CFG.OAUTH_CLIENT_ID : (S.meta && S.meta.clientId);

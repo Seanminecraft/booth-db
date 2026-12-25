@@ -27,7 +27,7 @@ window.viewAdmin = function (C, parts) {
     var st = C.admState && C.admState(), cn = (sum && sum.counts) || (st && st.counts) || {};
     return h('nav', { class: 'card side' }, sum ? h('div', { class: 'muted', style: 'padding:0 12px 8px' }, (sum.role === 'owner' ? '👑 擁有者站長 ' : '站長 '), h('b', { text: sum.admin })) : null,
       TABS.map(function (x) { var n = cn[x[0]]; return h('a', { href: '#/admin/' + x[0], class: x[0] === tab ? 'on' : '', 'data-tab': x[0] }, h('span', { text: x[1] }), h('span', { class: 'badge', 'data-b': x[0], hidden: !n, text: n || '' })); }),
-      sum ? h('div', { class: 'muted', style: 'padding:10px 12px 0;font-size:12px' }, sum.twoAdmin ? '站長 ' + sum.admins.length + ' 位：身分欄位需第二位站長確認' : '目前只有 1 位站長') : null);
+      sum ? h('div', { class: 'muted', style: 'padding:10px 12px 0;font-size:12px' }, '站長 ' + sum.admins.length + ' 位：站長核准後直接套用') : null);
   }
   var side = sideNode(null), main = h('div'), stampEl = h('span', { class: 'muted', text: '更新中…' }), stateEl = h('span', { class: 'muted' }), banner = h('div'), shownSig = null;
   var btnRefresh = h('button', { class: 'btn ghost', type: 'button', text: '🔄 重新整理' }), chk = h('input', { type: 'checkbox', 'data-auto': '1' });
@@ -109,7 +109,7 @@ window.viewAdmin = function (C, parts) {
         h('button', { class: 'btn ok', onclick: function () { decide(Object.keys(sel), 'approve'); }, text: '✅ 核准所選' }),
         h('button', { class: 'btn no', onclick: function () { decide(Object.keys(sel), 'reject'); }, text: '✖ 拒絕所選' }),
         h('button', { class: 'pill', onclick: function () { main.querySelectorAll('input[data-low]').forEach(function (c) { c.checked = true; c.dispatchEvent(new Event('change')); }); }, text: '選取所有低風險（<30、非身分欄位）' }),
-        h('span', { class: 'muted', style: 'margin-left:auto', text: '批次核准需 10 分鐘內登入；身分欄位需逐筆二次驗證' }));
+        h('span', { class: 'muted', style: 'margin-left:auto', text: '站長核准後直接套用寫入；「需人工」的項目也可直接核准' }));
       var nItems = q.batches.reduce(function (a, b) { return a + b.items.length; }, 0);
       var nDraft = q.claims.filter(function (c) { return c.status === '待完成'; }).length, nPendC = q.claims.length - nDraft;
       var claimSum = '認領 ' + q.claims.length + (nDraft ? '（待審核 ' + nPendC + '・待完成 ' + nDraft + '）' : '');
@@ -170,17 +170,17 @@ window.viewAdmin = function (C, parts) {
             h('tbody', null, b.items.map(function (it) {
               var acts;
               if (it.status === '待第二位確認') acts = [h('div', { class: 'muted', text: '一審：' + it.firstBy }),
-                it.firstIsMe ? h('span', { class: 'flag', text: '需要另一位站長確認' }) : h('button', { class: 'btn', onclick: function () { ask('第二位站長確認：' + it.field, '你如何確認（例：用原認領的 X 帳號私訊確認）', true).then(function (n) { if (n) decide([it.id], 'approve2', n); }); }, text: '🔐 第二位確認並套用' })];
-              else if (it.sensitive) acts = [h('button', { class: 'btn', onclick: function () { ask((q.twoAdmin ? '一審：' : '二次驗證後核准：') + it.field, '驗證方式（必填，例：已用官方粉專私訊確認）', true).then(function (n) { if (n) decide([it.id], 'approve2', n); }); }, text: q.twoAdmin ? '🔐 二次驗證（一審）' : '🔐 二次驗證後核准' })];
+                h('button', { class: 'btn', onclick: function () { ask('核准並套用：' + it.field, '驗證方式（選填，會記錄）', false).then(function (n) { if (n !== null) decide([it.id], 'approve2', n); }); }, text: '🔐 核准並套用' })];
+              else if (it.sensitive) acts = [h('button', { class: 'btn', onclick: function () { ask('二次驗證後核准：' + it.field, '驗證方式（選填，會記錄）', false).then(function (n) { if (n !== null) decide([it.id], 'approve2', n); }); }, text: '🔐 二次驗證後核准' })];
               else acts = [h('button', { class: 'btn ok', onclick: function () { decide([it.id], 'approve'); }, text: '✅' })];
-              if ((it.sensitive || it.status === '待第二位確認') && q.role === 'owner') acts.push(h('button', { class: 'pill sm', onclick: function () { ask('👑 擁有者覆核：' + it.field, '覆核理由（必填，至少 4 字，會記錄）', 4).then(function (n) { if (n) decide([it.id], 'override', n); }); }, text: '👑 覆核' }));
+              if ((it.sensitive || it.status === '待第二位確認') && q.role === 'owner') acts.push(h('button', { class: 'pill sm', onclick: function () { ask('👑 擁有者覆核：' + it.field, '覆核理由（選填，會記錄）', false).then(function (n) { if (n !== null) decide([it.id], 'override', n); }); }, text: '👑 覆核' }));
               acts.push(h('button', { class: 'btn no', onclick: function () { decide([it.id], 'reject'); }, text: '✖' }));
               return h('tr', null, h('td', null, cb(it.id, it.risk < 30 && !it.sensitive && it.status !== '待第二位確認')), h('td', null, h('b', { text: it.field }), it.cell ? h('div', { class: 'muted', text: it.cell }) : null),
                 h('td', { class: 'o' }, val(it.old)), h('td', { class: 'n' }, val(it.val, it.flags)),
                 h('td', null, riskTag(it.risk), it.sensitive ? h('div', null, h('span', { class: 'flag bad', text: '身分欄位：需二次驗證' })) : null, h('div', null, (it.notes || []).map(function (n) { return h('div', { class: 'muted', style: 'font-size:12px', text: '・' + n }); })),
                   h('div', { class: 'qb', style: 'margin-top:6px' }, acts)));
             }))),
-          h('div', { class: 'qb' }, h('button', { class: 'btn ok', onclick: function () { decide(b.items.filter(function (x) { return !x.sensitive && x.status !== '待第二位確認'; }).map(function (x) { return x.id; }), 'approve'); }, text: '✅ 核准此批（略過身分欄位）' }),
+          h('div', { class: 'qb' }, h('button', { class: 'btn ok', onclick: function () { decide(b.items.map(function (x) { return x.id; }), 'approve'); }, text: '✅ 核准此批（含身分欄位，直接套用）' }),
             h('button', { class: 'btn no', onclick: function () { decide(b.items.map(function (x) { return x.id; }), 'reject'); }, text: '✖ 整批拒絕' }))));
       });
       if (!q.claims.length && !q.batches.length) add(main, h('div', { class: 'card muted', text: '沒有待審核項目 🎉' }));
@@ -344,7 +344,7 @@ window.viewAdmin = function (C, parts) {
       h('p', null, '目前試算表編輯者：', h('b', { text: sum.sheetEditors < 0 ? '無法讀取' : sum.sheetEditors + ' 位' }), sum.sheetEditors > 1 ? '（⚠ 超過 1 位，請到試算表「共用」檢查）' : '（✅）')));
     add(main, h('div', { class: 'card' }, h('h3', { text: '安全狀態' }), h('div', { class: 'kv' },
       h('div', { text: 'Safe Browsing' }), h('div', { text: sum.safeBrowsing ? '✅ 已設定' : '⚠ 未設定（連結只做網域白名單檢查）' }), h('div', { text: '通知信箱' }), h('div', { text: sum.alertEmail }),
-      h('div', { text: '站長登入' }), h('div', { text: '2 小時後需重新登入；批次核准、身分欄位、合併、匯入、停權、移除站長需 10 分鐘內重新登入' + (sum.fresh ? '（目前：10 分鐘內 ✅）' : '（目前：超過 10 分鐘，執行時會要求重新登入）') }),
+      h('div', { text: '站長登入' }), h('div', { text: '登入狀態會記住 30 天（記住登入）；站長操作不需在 10 分鐘內重新登入' }),
       h('div', { text: '緊急停用' }), h('div', { text: '指令碼屬性 ADMIN_WEB_DISABLED=1 → 網站後台全部停用' }),
       h('div', { text: '後端版本' }), h('div', { text: sum.version }))));
   }

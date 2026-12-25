@@ -1155,7 +1155,7 @@ header button{position:relative;z-index:3;flex:0 0 auto;touch-action:manipulatio
   var allowed = false, info = null;
 
   function esc(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
-  function session(){ try { return sessionStorage.getItem("bdb_session") || ""; } catch(e){ return ""; } }
+  function session(){ try { return localStorage.getItem("bdb_session") || sessionStorage.getItem("bdb_session") || ""; } catch(e){ try { return sessionStorage.getItem("bdb_session") || ""; } catch(e2){ return ""; } } }
   function showGate(title, html){ gTitle.textContent = title; gBody.innerHTML = html; gate.hidden = false; }
   function hideGate(){ gate.hidden = true; }
   function homeLink(){ return '<a href="index.html#/me">前往登入（我的頁面）</a>'; }

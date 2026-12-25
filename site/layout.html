@@ -1091,7 +1091,7 @@ header button{position:relative;z-index:3;flex:0 0 auto;touch-action:manipulatio
  * 網址參數：?owner=攤主ID&event=場次代碼&booth=攤位號
  *   - 從「整理中場次」圖卡進入：三個參數都有
  *   - 從「攤主頁面」進入：只有 owner，頁面上選場次
- * 登入：沿用攤位資料庫網站的 sessionStorage「bdb_session」。
+ * 登入：沿用攤位資料庫網站的「bdb_session」（2026-12-25 起記住登入存在 localStorage，舊的 sessionStorage 仍相容）。
  * 權限：後端 layout.context / layout.save / layout.upload 都會用 session 確認登入者已核准管理這個攤主，
  *       而且這個攤主在該場次有這個攤位。前端的擋畫面只是提示，真正的判斷在後端。
  * 本機預覽：網址加 &preview=1 時，用瀏覽器裡的假資料模擬後端，不會連到真實試算表。
@@ -1107,7 +1107,7 @@ header button{position:relative;z-index:3;flex:0 0 auto;touch-action:manipulatio
   var allowed = false, info = null;
 
   function esc(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
-  function session(){ try { return sessionStorage.getItem("bdb_session") || ""; } catch(e){ return ""; } }
+  function session(){ try { return localStorage.getItem("bdb_session") || sessionStorage.getItem("bdb_session") || ""; } catch(e){ try { return sessionStorage.getItem("bdb_session") || ""; } catch(e2){ return ""; } } }
   function showGate(title, html){ gTitle.textContent = title; gBody.innerHTML = html; gate.hidden = false; }
   function hideGate(){ gate.hidden = true; }
   function homeLink(){ return '<a href="index.html#/me">前往登入（我的頁面）</a>'; }
