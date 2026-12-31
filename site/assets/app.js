@@ -79,7 +79,7 @@
     if (S.session) body.session = S.session;
     // text/plain 避免 CORS 預檢（Apps Script 不支援 OPTIONS）
     return fetch(API, { method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) })
-      .then(function (r) { return r.json(); }, function (e) { throw isNetErr(e) ? netErr(e) : e; }).then(function (j) { if (!j.ok) { if (/session/i.test(j.error || '')) logout(true); throw new Error(j.error || 'error'); }
+      .then(function (r) { return r.json(); }, function (e) { throw isNetErr(e) ? netErr(e) : e; }).then(function (j) { if (!j.ok) { var em = j.error || 'error'; if (!/^REAUTH/.test(em) && /session|登入已過期|^請重新登入/i.test(em)) { logout(true); em = '登入已逾時，已自動登出。請按「重試」，或重新登入後再操作。'; } throw new Error(em); }
         if (!/^(me|preview|login|checkThumb|consignHint|admin\.(summary|home|counts|hiddenNames|splitPreview|queue|audit|events|relations|suspensions|pairStart)|ownerFull)$/.test(body.action)) OWNER_P = {}; // 寫入後清掉攤主頁快取
         return j; });
   }
